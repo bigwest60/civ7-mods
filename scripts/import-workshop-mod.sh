@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [[ $# -ne 2 ]]; then
   echo "Usage: $0 <workshop-or-source-folder> <mod-folder-name>" >&2
-  echo "Example: $0 /Volumes/OWC-Envoy-Ultra/SteamLibrary/steamapps/workshop/content/1295660/3570879406 trade-chooser-improvements" >&2
+  echo "Example: $0 /Volumes/OWC-Envoy-Ultra/SteamLibrary/steamapps/workshop/content/1295660/3570879406 bigwests-resource-screen" >&2
   exit 64
 fi
 

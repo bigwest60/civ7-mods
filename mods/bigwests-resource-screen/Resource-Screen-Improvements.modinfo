@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Mod id="resource-fixes-deadbeef" version="1"
+<Mod id="bigwests-resource-screen" version="1"
 	xmlns="ModInfo">
 	<Properties>
-		<Name>Trade Chooser Improvements</Name>
+		<Name>Bigwest's Resource Screen</Name>
 		<Description>Improves the Trade Chooser Panel with extra filters for different Resource Classes (Empire/City/Treasure/Factory), ResourceTypes (CTRL-F Camel) and even YieldTypes.</Description>
-		<Authors>Slothoth</Authors>
+		<Authors>BigWest, based on Slothoth</Authors>
 		<Package>Mod</Package>
 		<AffectsSavedGames>0</AffectsSavedGames>
 	</Properties>
@@ -17,7 +17,7 @@
 		</Criteria>
 	</ActionCriteria>
 	<ActionGroups>
-		<ActionGroup id="game-sloth-resource-always" scope="game" criteria="always">
+		<ActionGroup id="bigwests-resource-screen-always" scope="game" criteria="always">
 			<Properties>
 				<LoadOrder>100</LoadOrder>
 			</Properties>
