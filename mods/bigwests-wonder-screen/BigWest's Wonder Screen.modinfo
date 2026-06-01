@@ -1,0 +1,46 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Mod id="bigwests-wonder-screen" version="2.3" xmlns="ModInfo">
+  <Properties>
+    <Name>BigWest's Wonder Screen</Name>
+    <Description>Displays wonder status for the current age with a responsive layout for BigWest's monitor.</Description>
+    <Authors>BigWest, based on Drongo from One More Turn</Authors>
+    <Package>Mod</Package>
+    <AffectsSavedGames>0</AffectsSavedGames>
+    <!-- properties for TCS Improved Mod Page -->
+    <Version>2.3</Version>
+    <SpecialThanks>This mod was forked from Wonders Screen by KayleeR. Original localization by Webrok(ru) and Gusjeon(kr).</SpecialThanks>
+    <LastUpdated>2026-05-30</LastUpdated>
+  </Properties>
+  <Dependencies>
+    <Mod id="base-standard" title="LOC_MODULE_BASE_STANDARD_NAME" />
+  </Dependencies>
+  <ActionCriteria>
+    <Criteria id="always">
+      <AlwaysMet></AlwaysMet>
+    </Criteria>
+  </ActionCriteria>
+  <ActionGroups>
+    <ActionGroup id="bigwests-wonder-screen-ui-modifications-always" scope="game" criteria="always">
+      <Properties>
+        <LoadOrder>20</LoadOrder>
+      </Properties>
+      <Actions>
+        <UIScripts>
+          <Item>code/wonders-screen.js</Item>
+          <Item>code/wonder-static-data.js</Item>
+          <Item>code/wonders-screen-model.js</Item>
+          <Item>code/subsystem-dock-decorator.js</Item>
+        </UIScripts>
+        <ImportFiles>
+          <Item>data/screen-wonders.html</Item>
+          <Item>data/screen-wonders.css</Item>
+          <Item>data/wonder.png</Item>
+        </ImportFiles>
+        <UpdateText>
+          <Item>data/text.sql</Item>
+        </UpdateText>
+      </Actions>
+    </ActionGroup>
+  </ActionGroups>
+</Mod>
+

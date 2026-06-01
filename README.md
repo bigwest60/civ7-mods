@@ -11,4 +11,5 @@ Local source-of-truth workspace for Civilization VII mods patched or maintained 
 
 ## Imported Mods
 
+- mods/bigwests-wonder-screen: imported from the live Civ VII Mods folder
 - mods/trade-chooser-improvements: imported from Steam Workshop item 3570879406

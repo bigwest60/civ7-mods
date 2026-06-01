@@ -1,0 +1,128 @@
+<div class="resource-root h-full w-full flex flex-col">
+	<div class="resource-allocation-parent-slot flex flex-col flex-auto w-full mt-4 mb-12">
+		<div class="resource-civ-symbol relative bg-center bg-contain self-center size-16"></div>
+		<fxs-header class="civilization-name relative font-title text-base uppercase text-secondary"
+					filigree-style="none"></fxs-header>
+		<fxs-vslot class="border-frame-container shrink grow w-full">
+            <fxs-header class="relative font-title text-xl uppercase text-secondary mb-" filigree-style="none"
+                        title="LOC_UI_WONDER_SCREEN_HEADER"></fxs-header>
+			<fxs-frame frame-style="f2" class="resource-allocation-inner-frame grow"
+					   override-styling="items-center pt-0 relative flex max-w-full max-h-full px-10 pb-10"
+					   filigree-class="hidden" top-border-style="none">
+                            <!-- <img src="shell_small-filigree" class="relative w-full"> -->
+                            <!-- <div class="absolute top-0 left-0 h-full w-64 img-frame-filigree pointer-events-none">
+                            </div> -->
+                <div class="wonder-view-strip screen-wonder-view-strip absolute flex items-end">
+                    <div class="wonder-view-pill active" data-view-mode="default" data-l10n-id="LOC_UI_WONDER_SCREEN_VIEW_DEFAULT"></div>
+                    <div class="wonder-view-pill" data-view-mode="kanban" data-l10n-id="LOC_UI_WONDER_SCREEN_VIEW_KANBAN"></div>
+                </div>
+                <div class="wonder-filter-strip screen-wonder-filter-strip absolute flex items-center">
+                    <fxs-checkbox class="wonder-show-all-checkbox" selected="false"></fxs-checkbox>
+                    <p class="wonder-filter-label" data-l10n-id="LOC_UI_WONDER_SCREEN_SHOW_ALL_WONDERS"></p>
+                </div>
+                <fxs-scrollable class="wonders-screen-scrollable mt-0 mb-4 flex-auto w-full" attached-scrollbar="true" handle-gamepad-pan="true">
+                    <div class="available-wonders-header-row relative flex items-center justify-center mx-4">
+                        <fxs-header class="available-wonders-title relative font-title text-xl uppercase text-secondary mb-" filigree-style="h4"
+                                    title="LOC_UI_WONDER_SCREEN_INCOMPLETE_HEADER"></fxs-header>
+                    </div>
+                    <div class="default-wonder-view">
+                        <div class="wonder-attribute-strip flex items-center justify-center mx-4">
+                            <div class="wonder-attribute-pill active" data-attribute-filter="all" data-l10n-id="LOC_UI_WONDER_SCREEN_ATTRIBUTE_ALL"></div>
+                            <div class="wonder-attribute-pill" data-attribute-filter="cultural" data-l10n-id="LOC_UI_WONDER_SCREEN_ATTRIBUTE_CULTURAL"></div>
+                            <div class="wonder-attribute-pill" data-attribute-filter="economic" data-l10n-id="LOC_UI_WONDER_SCREEN_ATTRIBUTE_ECONOMIC"></div>
+                            <div class="wonder-attribute-pill" data-attribute-filter="militaristic" data-l10n-id="LOC_UI_WONDER_SCREEN_ATTRIBUTE_MILITARISTIC"></div>
+                            <div class="wonder-attribute-pill" data-attribute-filter="scientific" data-l10n-id="LOC_UI_WONDER_SCREEN_ATTRIBUTE_SCIENTIFIC"></div>
+                        </div>
+                        <div class="all-wonders mx-4 mb-6">
+                            <div class="all-wonders-box relative items-center">
+                                <fxs-spatial-slot
+                                                class="all-wonders-list-spatial flex items-center justify-center flex-wrap max-w-full max-h-full"></fxs-spatial-slot>
+                                <div class="wonder-column flow-column flex-auto mx-2 relative">
+                                    <fxs-inner-frame class="absolute inset-0 city-inner-frame inset-x-6"></fxs-inner-frame>
+                                    <fxs-vslot class="wonder-list flex flex-row flex-wrap px-8 py-4 justify-center" ignore-prior-focus="true"
+                                                tabindex="-1"></fxs-vslot>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="completed-wonders-header-row relative flex items-center justify-center mx-4">
+                            <fxs-header class="relative font-title text-xl uppercase text-secondary mb-" filigree-style="h4"
+                                        title="LOC_UI_WONDER_SCREEN_COMPLETED_HEADER"></fxs-header>
+                            <div class="wonder-sort-strip completed-wonder-sort-strip absolute flex items-end">
+                                <div class="wonder-sort-pill active" data-sort-mode="chronological" data-l10n-id="LOC_UI_WONDER_SCREEN_SORT_SMART"></div>
+                                <div class="wonder-sort-pill" data-sort-mode="alpha" data-l10n-id="LOC_UI_WONDER_SCREEN_SORT_ALPHA"></div>
+                            </div>
+                        </div>
+                        <div class="completed-wonders mx-4 mb-6">
+                            <div class="completed-wonders-box relative items-center">
+                                <fxs-spatial-slot
+                                                class="completed-wonders-list-spatial flex items-center justify-center flex-wrap max-w-full max-h-full"></fxs-spatial-slot>
+                                <div class="wonder-column flow-column flex-auto mx-2 relative">
+                                    <fxs-inner-frame class="absolute inset-0 city-inner-frame inset-x-6"></fxs-inner-frame>
+                                    <fxs-vslot class="completed-wonder-list flex flex-row flex-wrap px-8 py-4 justify-center" ignore-prior-focus="true"
+                                                tabindex="-1"></fxs-vslot>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="kanban-wonder-view mx-4 mb-6">
+                        <div class="wonder-age-count-strip flex items-center justify-center">
+                            <fxs-hslot class="wonder-age-count-list flex flex-row items-center justify-center"></fxs-hslot>
+                        </div>
+                        <div class="kanban-board flex flex-row items-start justify-center">
+                            <div class="kanban-column kanban-enemy-column relative">
+                                <p class="kanban-column-title" data-l10n-id="LOC_UI_WONDER_SCREEN_KANBAN_ENEMY"></p>
+                                <div class="kanban-column-frame">
+                                    <fxs-scrollable class="kanban-column-scrollable" attached-scrollbar="true" handle-gamepad-pan="true">
+                                        <fxs-vslot class="kanban-wonder-list kanban-enemy-list flex flex-col" ignore-prior-focus="true" tabindex="-1"></fxs-vslot>
+                                    </fxs-scrollable>
+                                </div>
+                            </div>
+                            <div class="kanban-column kanban-building-column relative">
+                                <p class="kanban-column-title" data-l10n-id="LOC_UI_WONDER_SCREEN_KANBAN_BUILDING"></p>
+                                <div class="kanban-column-frame">
+                                    <fxs-scrollable class="kanban-column-scrollable" attached-scrollbar="true" handle-gamepad-pan="true">
+                                        <fxs-vslot class="kanban-wonder-list kanban-building-list flex flex-col" ignore-prior-focus="true" tabindex="-1"></fxs-vslot>
+                                    </fxs-scrollable>
+                                </div>
+                            </div>
+                            <div class="kanban-column kanban-ready-column relative">
+                                <p class="kanban-column-title" data-l10n-id="LOC_UI_WONDER_SCREEN_KANBAN_READY"></p>
+                                <div class="kanban-column-frame">
+                                    <fxs-scrollable class="kanban-column-scrollable" attached-scrollbar="true" handle-gamepad-pan="true">
+                                        <fxs-vslot class="kanban-wonder-list kanban-ready-list flex flex-col" ignore-prior-focus="true" tabindex="-1"></fxs-vslot>
+                                    </fxs-scrollable>
+                                </div>
+                            </div>
+                            <div class="kanban-column kanban-no-site-column relative">
+                                <p class="kanban-column-title" data-l10n-id="LOC_UI_WONDER_SCREEN_KANBAN_NO_SITE"></p>
+                                <div class="kanban-column-frame">
+                                    <fxs-scrollable class="kanban-column-scrollable" attached-scrollbar="true" handle-gamepad-pan="true">
+                                        <fxs-vslot class="kanban-wonder-list kanban-no-site-list flex flex-col" ignore-prior-focus="true" tabindex="-1"></fxs-vslot>
+                                    </fxs-scrollable>
+                                </div>
+                            </div>
+                            <div class="kanban-column kanban-locked-column relative">
+                                <p class="kanban-column-title" data-l10n-id="LOC_UI_WONDER_SCREEN_KANBAN_LOCKED"></p>
+                                <div class="kanban-column-frame">
+                                    <fxs-scrollable class="kanban-column-scrollable" attached-scrollbar="true" handle-gamepad-pan="true">
+                                        <fxs-vslot class="kanban-wonder-list kanban-locked-list flex flex-col" ignore-prior-focus="true" tabindex="-1"></fxs-vslot>
+                                    </fxs-scrollable>
+                                </div>
+                            </div>
+                            <div class="kanban-column kanban-built-column relative">
+                                <p class="kanban-column-title" data-l10n-id="LOC_UI_WONDER_SCREEN_KANBAN_BUILT"></p>
+                                <div class="kanban-column-frame">
+                                    <fxs-scrollable class="kanban-column-scrollable" attached-scrollbar="true" handle-gamepad-pan="true">
+                                        <fxs-vslot class="kanban-wonder-list kanban-built-list flex flex-col" ignore-prior-focus="true" tabindex="-1"></fxs-vslot>
+                                    </fxs-scrollable>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </fxs-scrollable>
+				<fxs-close-button data-audio-group-ref="audio-screen-resource-allocation"
+								  data-audio-close-selected="resource-alloc-close-selected"></fxs-close-button>
+			</fxs-frame>
+		</fxs-vslot>
+	</div>
+</div>
