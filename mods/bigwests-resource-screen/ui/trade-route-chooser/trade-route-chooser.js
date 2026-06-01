@@ -1,45 +1,16 @@
-import { Audio } from '/core/ui/audio-base/audio-support.js'
-import ActionHandler from '/core/ui/input/action-handler.js';
-import { ActiveDeviceTypeChangedEventName } from '/core/ui/input/input-events.js'
-
-import {Focus} from '/core/ui/input/focus-support.js';
-import {InterfaceMode} from '../../../core/ui/interface-modes/interface-modes.js';
-import LensManager from '/core/ui/lenses/lens-manager.js';
-import NavTray from '/core/ui/navigation-tray/model-navigation-tray.js';
-import Panel from '/core/ui/panel-support.js';
+import { Audio } from '../../../core/ui/audio-base/audio-support.js';
+import ActionHandler from '../../../core/ui/input/action-handler.js';
+import { Focus } from '../../../core/ui/input/focus-support.js';
+import { ActiveDeviceTypeChangedEventName } from '../../../core/ui/input/input-events.js';
+import { InterfaceMode } from '../../../core/ui/interface-modes/interface-modes.js';
+import LensManager from '../../../core/ui/lenses/lens-manager.js';
+import NavTray from '../../../core/ui/navigation-tray/model-navigation-tray.js';
+import Panel from '../../../core/ui/panel-support.js';
 import { HideMiniMapEvent } from '../mini-map/panel-mini-map.js';
-import {TradeRoutesModel, getResourceTypeIcon} from '/base-standard/ui/trade-route-chooser/trade-routes-model.js';
+import { TradeRoutesModel, getResourceTypeIcon } from './trade-routes-model.js';
 import { UnitFlagManager } from '../unit-flags/unit-flag-manager.js';
-import WorldInput from '/base-standard/ui/world-input/world-input.js';
-import '/core/ui/framework.js';
-import '/core/ui/input/cursor.js';
-import '/core/ui-next/services/focus-manager.js';
-import '/core/ui/views/view-manager.js';
-import '/core/ui/input/input-support.js';
-import '/core/ui/utilities/utilities-update-gate.js';
-import '/core/ui/spatial/spatial-manager.js';
-import '/core/ui/context-manager/context-manager.js';
-import '/core/ui/context-manager/display-queue-manager.js';
-import '/core/ui/dialog-box/manager-dialog-box.js';
-import '/core/ui/utilities/utilities-image.js';
-import '/core/ui/utilities/utilities-component-id.js';
-import '/core/ui/shell/mp-staging/mp-friends.js';
-import '/core/ui/shell/mp-staging/model-mp-friends.js';
-import '/core/ui/social-notifications/social-notifications-manager.js';
-import '/core/ui/utilities/utilities-layout.js';
-import '/core/ui/utilities/utilities-dom.js';
-import '/core/ui/utilities/utilities-liveops.js';
-import '/core/ui/utilities/utilities-network.js';
-import '/core/ui/shell/mp-legal/mp-legal.js';
-import '/core/ui/events/shell-events.js';
-import '/core/ui/utilities/utilities-network-constants.js';
-import '/core/ui/utilities/utilities-core-databinding.js';
-import '/core/ui/input/plot-cursor.js';
-import '/base-standard/ui/diplomacy/diplomacy-events.js';
-import '/base-standard/ui/interface-modes/support-unit-map-decoration.js';
-import '/base-standard/ui/utilities/utilities-overlay.js';
-
-const styles = "fs://game/base-standard/ui/trade-route-chooser/trade-route-chooser.css";
+import WorldInput from '../world-input/world-input.js';
+import styles from '/base-standard/ui/trade-route-chooser/trade-route-chooser.scss.js';
 
 
 const resourceTableMap = new Map()
@@ -394,7 +365,7 @@ class TradeRouteChooser extends Panel {
 
         if (a.route.resourceCount.has(distantLandsKey) || b.route.resourceCount.has(distantLandsKey)) {
             aResourceCount = aResourceCount + a.route.resourceCount.get(distantLandsKey)?.count || 0;
-            bResourceCount = aResourceCount + b.route.resourceCount.get(distantLandsKey)?.count || 0;
+            bResourceCount = bResourceCount + b.route.resourceCount.get(distantLandsKey)?.count || 0;
         }
 
         const resourceComparison = bResourceCount - aResourceCount;
@@ -808,7 +779,7 @@ class TradeRouteChooser extends Panel {
         });
 
         if (orderedYields.length > 0) {
-            this.yieldSortBy = orderedYields[0].value;
+            this.yieldSortBy = orderedYields[0];
         } else {
             this.yieldSortBy = 'YIELD_HAPPINESS';
         }

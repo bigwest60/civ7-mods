@@ -1,3 +1,5 @@
+import { ComponentID } from '../../../core/ui/utilities/utilities-component-id.js';
+
 /**
  * @file trade-route-model.ts
  * @copyright 2024, Firaxis Games
@@ -179,7 +181,7 @@ class TradeRoutesModelImpl {
             cityPlotIndex,
             leaderIcon,
             leaderName,
-            status: tradeRoute.status,
+            status: tradeRouteStatus,
             statusIcon,
             statusText: statusTexts.statusText,
             statusTooltip: statusTexts.statusTooltip,
@@ -228,6 +230,8 @@ class TradeRoutesModelImpl {
                 return "TRADE_ROUTE_WAR";
             case TradeRouteStatus.DISTANCE:
                 return "TRADE_ROUTE_OUT_OF_RANGE";
+            case TradeRouteStatus.NO_URBAN_SEA_ROUTE:
+                return "TRADE_ROUTE_OUT_OF_RANGE";
             case TradeRouteStatus.NEED_MORE_FRIENDSHIP:
                 return "TRADE_ROUTE_ALLIANCE";
         }
@@ -258,6 +262,10 @@ class TradeRoutesModelImpl {
                 break;
             case TradeRouteStatus.DISTANCE:
                 results.statusText = Locale.compose("LOC_TRADE_LENS_ROUTE_TYPE_OUT_OF_RANGE");
+                results.statusTooltip = results.statusText;
+                break;
+            case TradeRouteStatus.NO_URBAN_SEA_ROUTE:
+                results.statusText = Locale.compose("LOC_TRADE_LENS_ROUTE_TYPE_NO_URBAN_SEA_ROUTE");
                 results.statusTooltip = results.statusText;
                 break;
         }
