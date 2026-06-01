@@ -2,7 +2,7 @@
 <Mod id="bigwests-resource-screen" version="1"
 	xmlns="ModInfo">
 	<Properties>
-		<Name>Bigwest's Resource Screen</Name>
+		<Name>BigWest's Resource Screen</Name>
 		<Description>Improves the Trade Chooser Panel with extra filters for different Resource Classes (Empire/City/Treasure/Factory), ResourceTypes (CTRL-F Camel) and even YieldTypes.</Description>
 		<Authors>BigWest, based on Slothoth</Authors>
 		<Package>Mod</Package>
