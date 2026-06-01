@@ -4,10 +4,11 @@ Local source-of-truth workspace for Civilization VII mods patched or maintained 
 
 ## Layout
 
-- `mods/`: one folder per mod project
-- `scripts/install-mod.sh`: install one mod folder into the live Civ VII Mods directory
-- `scripts/install-all.sh`: install every mod under `mods/`
+- mods/: one folder per mod project
+- scripts/import-workshop-mod.sh: import a workshop/source folder into mods/
+- scripts/install-mod.sh: install one mod folder into the live Civ VII Mods directory
+- scripts/install-all.sh: install every mod under mods/
 
 ## Imported Mods
 
-- `mods/trade-chooser-improvements`: imported from Steam Workshop item `3570879406`
+- mods/trade-chooser-improvements: imported from Steam Workshop item 3570879406
