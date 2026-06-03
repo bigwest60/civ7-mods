@@ -504,6 +504,15 @@
         color: #b7b0a0;
         font-size: 0.875rem;
       }
+      .bwwp-empty-state {
+        padding: 0.48rem 0.58rem;
+        border: 0.0625rem solid rgba(242, 173, 98, 0.38);
+        border-radius: 0.3125rem;
+        color: #f2d1a7;
+        background: rgba(132, 73, 28, 0.2);
+        font-size: 0.86rem;
+        line-height: 1.25;
+      }
       .bwwp-yields {
         display: flex;
         flex-wrap: wrap;
@@ -1630,6 +1639,20 @@
     return section;
   }
 
+  function createNoBuildableSection(analysis) {
+    const section = createSection("No Buildable Wonders");
+    const empty = document.createElement("div");
+    empty.className = "bwwp-empty-state font-body";
+    const rejectedCount = analysis?.rejections?.length || 0;
+    if (rejectedCount) {
+      empty.textContent = `${analysis.cityName} has no currently buildable wonders. ${rejectedCount} wonder${rejectedCount === 1 ? " is" : "s are"} rejected by the game query; see Not Buildable below.`;
+    } else {
+      empty.textContent = `${analysis.cityName} has no currently buildable wonders or legal wonder plots.`;
+    }
+    section.appendChild(empty);
+    return section;
+  }
+
   function createCombinedPlanSection(analysis) {
     const section = createSection("Combined Plan");
     if (!analysis.wonders.length) {
@@ -1750,10 +1773,19 @@
     facts.appendChild(createFact(analysis.plotMap.size, "legal plots"));
     facts.appendChild(createFact(analysis.existingWonders?.length || 0, "built wonders"));
 
-    const children = [createTabs(), createWeightControlsSection(), createLegendSection()];
-    if (state.activeTab === "plots") children.push(createPlotAlternativesSection(analysis));
-    else if (state.activeTab === "built") children.push(facts, createExistingWondersSection(analysis));
-    else children.push(createBestPlacementSection(analysis), createRejectionSection(analysis), facts, createCombinedPlanSection(analysis));
+    const hasLegalPlots = analysis.plotMap.size > 0;
+    const hasBuildableWonders = analysis.wonders.length > 0;
+    const children = [createTabs(), facts];
+    if (state.activeTab === "plots") {
+      children.push(hasLegalPlots ? createPlotAlternativesSection(analysis) : createNoBuildableSection(analysis));
+    } else if (state.activeTab === "built") {
+      children.push(createExistingWondersSection(analysis));
+    } else if (!hasBuildableWonders || !hasLegalPlots) {
+      children.push(createNoBuildableSection(analysis), createRejectionSection(analysis), createExistingWondersSection(analysis));
+    } else {
+      children.push(createBestPlacementSection(analysis), createCombinedPlanSection(analysis), createRejectionSection(analysis));
+    }
+    if (hasLegalPlots) children.push(createWeightControlsSection(), createLegendSection());
     children.push(createDiagnosticSection(analysis));
     children.push(createHelpSection());
     setChildren(state.content, children);

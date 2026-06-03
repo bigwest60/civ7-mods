@@ -30,3 +30,10 @@ test("supports click pinning and explicit warning copy", () => {
   assert.match(uiSource, /Uses visible resource/);
   assert.match(uiSource, /Detection depends on visible map constructible data/);
 });
+
+test("keeps no-buildable state ahead of score tuning controls", () => {
+  assert.equal(uiSource.includes(`function createNoBuildableSection(`), true);
+  assert.equal(uiSource.includes(`createSection("No Buildable Wonders")`), true);
+  assert.equal(uiSource.includes(`const hasLegalPlots = analysis.plotMap.size > 0;`), true);
+  assert.equal(uiSource.includes(`if (hasLegalPlots) children.push(createWeightControlsSection(), createLegendSection());`), true);
+});
