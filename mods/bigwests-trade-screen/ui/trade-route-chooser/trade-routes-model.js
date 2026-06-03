@@ -22,7 +22,6 @@ GameInfo.GameModifiers.forEach(i => {
     // Check if we have all required name entries
     const hasYieldType = matchingEntries.some(e => e.Name === "YieldType");
     const hasResourceType = matchingEntries.some(e => e.Name === "ResourceType");
-    const hasPercentMultiplier = matchingEntries.some(e => e.Name === "PercentMultiplier");
     const hasAmount = matchingEntries.some(e => e.Name === "Amount");
 
     /* matchingEntries.forEach((entry, index) => {
@@ -33,12 +32,12 @@ GameInfo.GameModifiers.forEach(i => {
     });
      */
 
-    if (hasYieldType && hasResourceType && hasPercentMultiplier && hasAmount) {
+    if (hasYieldType && hasResourceType && hasAmount) {
         // console.error(i.ModifierId)
         const resourceType = matchingEntries.find(e => e.Name === "ResourceType").Value;
         const yieldType = matchingEntries.find(e => e.Name === "YieldType").Value;
         const amount = matchingEntries.find(e => e.Name === "Amount").Value;
-        const percentMultiplier = matchingEntries.find(e => e.Name === "PercentMultiplier").Value;
+        const percentMultiplier = matchingEntries.find(e => e.Name === "PercentMultiplier")?.Value ?? 100;
 
         if (!resourceInfoMap.has(resourceType)) {
             resourceInfoMap.set(resourceType, new Map());
@@ -119,8 +118,7 @@ class TradeRoutesModelImpl {
           ['YIELD_GOLD', 0],
           ['YIELD_SCIENCE', 0],
           ['YIELD_CULTURE', 0],
-          ['YIELD_HAPPINESS', 0],
-          ['YIELD_DIPLOMACY', 0]
+          ['YIELD_HAPPINESS', 0]
         ]);
         const processedPayloadIds = new Set();
         for (const resource of tradeRoute.importPayloads) {
@@ -144,7 +142,10 @@ class TradeRoutesModelImpl {
                     const resourceYields = resourceInfoMap.get(payloadId)
                     resourceYields.forEach((value, key) => {
                       this.slthlogger(`yield: ${key}`, value);
-                      yieldMapCount.set(key, (yieldMapCount.get(key) ?? 0) + 1);
+                      const amount = Number(value?.get?.("amount") ?? value?.amount ?? 0);
+                      const percentMultiplier = Number(value?.get?.("percentMultiplier") ?? value?.percentMultiplier ?? 100);
+                      const yieldAmount = amount * (percentMultiplier / 100);
+                      yieldMapCount.set(key, (yieldMapCount.get(key) ?? 0) + yieldAmount);
                     });
                 }
                 else {console.log(`Yield mapper had no entries for ${payloadId}`)}

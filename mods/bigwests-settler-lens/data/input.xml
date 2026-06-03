@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Database>
+  <InputActions>
+    <Row ActionId="bigwests-settler-lens-toggle" DeviceType="Keyboard" Name="LOC_BIGWESTS_SETTLER_LENS_HOTKEY_NAME" Description="LOC_BIGWESTS_SETTLER_LENS_HOTKEY_DESCRIPTION" />
+  </InputActions>
+  <InputContextConstraints>
+    <Row ActionId="bigwests-settler-lens-toggle" ContextId="World" />
+  </InputContextConstraints>
+  <InputActionDefaultGestures>
+    <Row ActionId="bigwests-settler-lens-toggle" Index="0" GestureType="KBMouse" GestureData="KEY_CONTROL+KEY_S" />
+  </InputActionDefaultGestures>
+</Database>

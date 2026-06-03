@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod id="bigwests-settler-lens" version="18" xmlns="ModInfo">
+  <Properties>
+    <Name>BigWest's Settler Lens</Name>
+    <Description>Decision-oriented settlement scoring with radius overlays, strengths, warnings, resources, yields, hidden tiles, and overlap with existing settlements.</Description>
+    <Authors>BigWest</Authors>
+    <Package>Mod</Package>
+    <AffectsSavedGames>0</AffectsSavedGames>
+    <Version>1.17</Version>
+    <LastUpdated>2026-06-03</LastUpdated>
+  </Properties>
+  <Dependencies>
+    <Mod id="base-standard" title="LOC_MODULE_BASE_STANDARD_NAME" />
+  </Dependencies>
+  <References />
+  <ActionCriteria>
+    <Criteria id="always">
+      <AlwaysMet />
+    </Criteria>
+  </ActionCriteria>
+  <ActionGroups>
+    <ActionGroup id="bigwests-settler-lens-shell-input" scope="shell" criteria="always">
+      <Actions>
+        <UpdateText>
+          <Item>text/loc.sql</Item>
+        </UpdateText>
+        <UpdateDatabase>
+          <Item>data/input.xml</Item>
+        </UpdateDatabase>
+      </Actions>
+    </ActionGroup>
+    <ActionGroup id="bigwests-settler-lens-game-ui" scope="game" criteria="always">
+      <Properties>
+        <LoadOrder>105</LoadOrder>
+      </Properties>
+      <Actions>
+        <UIScripts>
+          <Item>ui/input/settler-lens-hotkey-manager.js</Item>
+          <Item>ui/settler-lens-scoring.js</Item>
+          <Item>ui/settler-lens-feasibility.js</Item>
+          <Item>ui/settler-lens-hotkeys.js</Item>
+          <Item>ui/settler-lens-settlements.js</Item>
+          <Item>ui/settler-lens.js</Item>
+        </UIScripts>
+        <UpdateText>
+          <Item>text/loc.sql</Item>
+        </UpdateText>
+      </Actions>
+    </ActionGroup>
+  </ActionGroups>
+</Mod>
