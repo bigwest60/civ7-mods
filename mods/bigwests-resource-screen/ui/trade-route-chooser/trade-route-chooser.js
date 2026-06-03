@@ -32,7 +32,7 @@ class TradeRouteChooser extends Panel {
     selectedRoute;
     tradeRouteBanner;
     confirmButton = document.createElement("fxs-hero-button");
-    sortMode = "LOC_TRADE_LENS_SORT_DEFAULT";
+    sortMode = "LOC_TRADE_LENS_SORT_BY_YIELD";
     navigateInputListener = this.onNavigateInput.bind(this);
     activeDeviceTypeListener = this.updateInputDeviceType.bind(this);
     engineInputListener = this.onEngineInput.bind(this);
@@ -45,6 +45,7 @@ class TradeRouteChooser extends Panel {
 
     constructor(root) {
         super(root);
+        const defaultSortMode = "LOC_TRADE_LENS_SORT_BY_YIELD";
         this.failsAtBottom = true
         this.failsAtBottomTracker = this.onTrackFailsActivate.bind(this);
         this.resourceTracker = this.onSwitchResourceActivate.bind(this);
@@ -56,7 +57,7 @@ class TradeRouteChooser extends Panel {
         this.routesListEl = document.createElement("fxs-vslot");
         this.selectedUnitID = UI.Player.getHeadSelectedUnit();
         this.confirmButton = document.createElement("fxs-hero-button");
-        this.sortMode = "LOC_TRADE_LENS_SORT_DEFAULT";
+        this.sortMode = defaultSortMode;
         this.navigateInputListener = this.onNavigateInput.bind(this);
         this.activeDeviceTypeListener = this.updateInputDeviceType.bind(this);
         this.engineInputListener = this.onEngineInput.bind(this);
@@ -106,7 +107,7 @@ class TradeRouteChooser extends Panel {
         this.sortOrder.classList.add("m-4", "font-body-lg");
         this.sortOrder.setAttribute("enable-shell-nav", "true");
         this.sortOrder.setAttribute("data-slot", "header");
-        this.sortOrder.setAttribute("selected-item-index", "0");
+        this.sortOrder.setAttribute("selected-item-index", `${sortOptions.findIndex(item => item.label === defaultSortMode)}`);
         this.sortOrder.whenComponentCreated((component) => component.updateSelectorItems(sortOptions));
         this.sortOrder.setAttribute("data-audio-focus-ref", "none");
         this.sortOrder.addEventListener("focus", () => {
@@ -119,6 +120,8 @@ class TradeRouteChooser extends Panel {
         this.setupUpdateSecondSorter()
         this.setupYieldSelector(this.frame)
         this.setupClassSelector(this.frame)
+
+        this.updateSorterVisibilityByMode(this.sortMode);
 
         this.routesListEl.setAttribute("disable-focus-allowed", "true");
         this.routesListEl.classList.add("mx-3");
@@ -163,6 +166,7 @@ class TradeRouteChooser extends Panel {
     }
 
     onInitialize() {
+        this.updateSorterVisibilityByMode(this.sortMode);
         this.applySort();
     }
 
@@ -474,10 +478,9 @@ class TradeRouteChooser extends Panel {
         routeEle.setAttribute("select-on-focus", "true");
         routeEle.setAttribute("select-on-activate", "true");
         routeEle.setAttribute("show-frame-on-hover", "false");
-        routeEle.setAttribute("data-tooltip-style", "trade-route");
+        routeEle.setAttribute("data-tooltip-content", this.getTradeRouteTooltipText(tradeRoute));
         routeEle.setAttribute("data-tooltip-anchor", "right");
         routeEle.setAttribute("data-tooltip-anchor-offset", "10");
-        routeEle.setAttribute("data-trade-route-index", tradeRoute.index.toString());
         routeEle.setAttribute("data-audio-group-ref", "audio-trade-route-chooser");
         routeEle.setAttribute("disabled", isInvalidRoute.toString());
         routeEle.classList.add("mx-3", "my-1\\.5", "flex", "flex-col", "flex-auto");
@@ -558,6 +561,18 @@ class TradeRouteChooser extends Panel {
             this.checkAndStartTradeRoute();
         });
         return routeEle;
+    }
+
+    getTradeRouteTooltipText(tradeRoute) {
+        const cityName = tradeRoute?.city?.name ?? "";
+        const titleText = Locale.stylize("{1_Name: upper}", cityName);
+        const routeDetails = [tradeRoute?.statusText, tradeRoute?.statusTooltip, tradeRoute?.statusTooltipReason, tradeRoute?.exportYieldsString]
+            .filter(Boolean)
+            .filter((line, index, lines) => lines.indexOf(line) === index);
+        if (routeDetails.length === 0) {
+            return titleText;
+        }
+        return `${titleText}[N]${routeDetails.join("[N]")}`;
     }
 
     handleTradeRouteSelected(routeEle, tradeRoute) {
@@ -817,6 +832,33 @@ class TradeRouteChooser extends Panel {
         this.yieldSelector.classList.add("hidden");
     }
 
+    updateSorterVisibilityByMode(sortMode) {
+        if (!this.resourceSelector || !this.yieldSelector || !this.classSelector) {
+            return;
+        }
+        if (sortMode === "LOC_TRADE_LENS_SORT_BY_RESOURCE") {
+            this.resourceSelector.classList.remove("hidden");
+            this.yieldSelector.classList.add("hidden");
+            this.classSelector.classList.add("hidden");
+            return;
+        }
+        if (sortMode === "LOC_TRADE_LENS_SORT_BY_YIELD") {
+            this.yieldSelector.classList.remove("hidden");
+            this.resourceSelector.classList.add("hidden");
+            this.classSelector.classList.add("hidden");
+            return;
+        }
+        if (sortMode === "LOC_TRADE_LENS_SORT_DEFAULT") {
+            this.classSelector.classList.remove("hidden");
+            this.resourceSelector.classList.add("hidden");
+            this.yieldSelector.classList.add("hidden");
+            return;
+        }
+        this.resourceSelector.classList.add("hidden");
+        this.yieldSelector.classList.add("hidden");
+        this.classSelector.classList.add("hidden");
+    }
+
     setupClassSelector(frame) {
         const resourceClasses = ['ALL', 'RESOURCECLASS_BONUS', 'RESOURCECLASS_CITY', 'RESOURCECLASS_EMPIRE']
         if (this.isModern) {
@@ -864,21 +906,7 @@ class TradeRouteChooser extends Panel {
     setupUpdateSecondSorter() {
         this.sortOrder.addEventListener("dropdown-selection-change", (ev) => {
             this.sortMode = ev.detail.selectedItem?.label ?? "LOC_TRADE_LENS_SORT_DEFAULT";
-            if (this.sortMode === "LOC_TRADE_LENS_SORT_BY_RESOURCE") {
-                this.resourceSelector.classList.remove("hidden");
-            } else {
-                this.resourceSelector.classList.add("hidden");
-            }
-            if (this.sortMode === "LOC_TRADE_LENS_SORT_BY_YIELD") {
-                this.yieldSelector.classList.remove("hidden");
-            } else {
-                this.yieldSelector.classList.add("hidden");
-            }
-            if (this.sortMode === "LOC_TRADE_LENS_SORT_DEFAULT") {
-                this.classSelector.classList.remove("hidden");
-            } else {
-                this.classSelector.classList.add("hidden");
-            }
+            this.updateSorterVisibilityByMode(this.sortMode);
             this.applySort();
         });
     }
