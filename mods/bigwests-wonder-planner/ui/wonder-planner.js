@@ -1127,13 +1127,14 @@
       }
     }
 
+    const hoveredContext = getCityContextFromPlot(state.lastCoords);
     const selectedCityID = safe(() => UI?.Player?.getHeadSelectedCity?.(), null);
     const selectedContext = normalizeCityContext(selectedCityID, "selected");
+
+    if (hoveredContext?.city) return hoveredContext;
     if (selectedContext?.city) return selectedContext;
 
-    const hoveredContext = getCityContextFromPlot(state.lastCoords);
-    if (hoveredContext?.city) return hoveredContext;
-
+    if (hoveredContext?.error) return hoveredContext;
     return selectedContext?.error ? selectedContext : { error: "Select one of your cities." };
   }
 
@@ -1951,8 +1952,10 @@
   }
 
   function isInputFinish(status) {
-    if (typeof InputActionStatuses !== "undefined") return status === InputActionStatuses.FINISH;
-    return status === "FINISH" || status === "RELEASED" || status === 1;
+    if (typeof InputActionStatuses !== "undefined") {
+      return status === InputActionStatuses.FINISH || status === InputActionStatuses.PRESS || status === InputActionStatuses.START;
+    }
+    return status === "FINISH" || status === "RELEASED" || status === "PRESS" || status === "START" || status === 1 || status === 0;
   }
 
   function getInputActionName(detail) {
