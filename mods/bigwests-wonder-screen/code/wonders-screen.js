@@ -739,22 +739,32 @@ class ScreenWonders extends Panel {
             const compactBonuses = this.getCompactBonusesElement();
             wonderTopContainer.appendChild(compactBonuses);
 
+            const badgeStack = document.createElement('div');
+            badgeStack.classList.add('wonder-badge-stack');
+            wonderTopContainer.appendChild(badgeStack);
+
             const statusBadge = document.createElement('div');
             statusBadge.classList.add('wonder-status-badge');
             Databind.locText(statusBadge, 'entry.statusBadgeText');
-            wonderTopContainer.appendChild(statusBadge);
+            badgeStack.appendChild(statusBadge);
 
             const completedTurnBadge = document.createElement('div');
             completedTurnBadge.classList.add('wonder-status-badge', 'wonder-turn-badge');
             Databind.if(completedTurnBadge, '{{entry.hasCompletedTurn}}');
             Databind.locText(completedTurnBadge, 'entry.completedTurnText');
-            wonderTopContainer.appendChild(completedTurnBadge);
+            badgeStack.appendChild(completedTurnBadge);
 
             const enemyBadge = document.createElement('div');
             enemyBadge.classList.add('wonder-status-badge', 'wonder-enemy-badge');
             Databind.if(enemyBadge, '{{entry.hasEnemyBadge}}');
             Databind.locText(enemyBadge, 'entry.enemyBadgeText');
-            wonderTopContainer.appendChild(enemyBadge);
+            badgeStack.appendChild(enemyBadge);
+
+            const costBadge = document.createElement('div');
+            costBadge.classList.add('wonder-card-cost');
+            Databind.if(costBadge, '!{{entry.completed}}');
+            Databind.locText(costBadge, 'entry.costString');
+            badgeStack.appendChild(costBadge);
 
             const completedLeaderPortrait = document.createElement('leader-icon');
             completedLeaderPortrait.classList.add('wonder-completed-leader-portrait', 'bg-contain', 'bg-no-repeat');
@@ -773,12 +783,6 @@ class ScreenWonders extends Panel {
             wonderTopContainer.appendChild(completedLeaderPortrait);
 
             wonderInnerContainer.appendChild(wonderTopContainer);
-
-            const costBadge = document.createElement('div');
-            costBadge.classList.add('wonder-card-cost');
-            Databind.if(costBadge, '!{{entry.completed}}');
-            Databind.locText(costBadge, 'entry.costString');
-            wonderInnerContainer.appendChild(costBadge);
 
             const unlockRequirement = document.createElement('p');
             unlockRequirement.classList.add('wonder-unlock-requirement');

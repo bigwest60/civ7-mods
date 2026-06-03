@@ -354,6 +354,40 @@
     overflow: hidden;
 }
 
+.wonder-badge-stack {
+    display: flex;
+    flex: 0 0 4.65rem;
+    flex-direction: column;
+    align-items: stretch;
+    row-gap: 0.18rem;
+    min-width: 0;
+    margin-left: 0.25rem;
+    z-index: 3;
+}
+
+.wonder-badge-stack .wonder-status-badge,
+.wonder-badge-stack .wonder-card-cost {
+    position: static;
+    top: auto;
+    right: auto;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+}
+
+.wonder-badge-stack .wonder-status-badge {
+    height: auto;
+    min-height: 1.1rem;
+    padding: 0.04rem 0.2rem 0;
+    line-height: 0.95rem;
+}
+
+.wonder-badge-stack .wonder-card-cost {
+    padding: 0.05rem 0.18rem 0;
+    line-height: 0.9rem;
+}
+
 .wonder-card-cost img {
     width: 0.92rem;
     height: 0.92rem;
@@ -365,6 +399,12 @@
     min-width: 3.85rem;
     max-width: 5.65rem;
     font-size: 0.66rem;
+}
+
+.kanban-view .wonder-badge-stack {
+    flex-basis: 4.35rem;
+    row-gap: 0.16rem;
+    margin-left: 0.18rem;
 }
 
 .wonder-unlock-requirement {
@@ -391,6 +431,7 @@
 .wonder-top-container {
     width: 100%;
     min-height: 8.1rem;
+    align-items: flex-start;
 }
 
 .wonder-entry-icon {
