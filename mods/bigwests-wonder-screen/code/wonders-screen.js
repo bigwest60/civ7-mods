@@ -57,6 +57,15 @@ class ScreenWonders extends Panel {
         this.ageCountListBuilt = false;
         this.wonderScope = 'available';
         this.attributeFilter = 'all';
+        this.model = WonderScreenModel.getInstance();
+        this.closeButton = null;
+    }
+
+    getModel() {
+        if (!this.model) {
+            this.model = WonderScreenModel.getInstance();
+        }
+        return this.model;
     }
     onEngineInput(inputEvent) {
         if (inputEvent.isCancelInput() || inputEvent.detail.name == 'sys-menu') {
@@ -236,7 +245,7 @@ class ScreenWonders extends Panel {
     setCompletedSortMode(sortMode, persist) {
         const normalizedSortMode = sortMode == 'alpha' ? 'alpha' : 'chronological';
         this.setActivePill('.wonder-sort-pill', 'data-sort-mode', normalizedSortMode);
-        const modelChanged = WonderScreenModel.getInstance().setCompletedSortMode(normalizedSortMode);
+        const modelChanged = this.getModel().setCompletedSortMode(normalizedSortMode);
         if (persist) {
             this.setStoredPreference(WONDER_SCREEN_COMPLETED_SORT_STORAGE_KEY, normalizedSortMode);
         }
@@ -289,14 +298,14 @@ class ScreenWonders extends Panel {
         if (persist) {
             this.setStoredPreference(WONDER_SCREEN_ATTRIBUTE_FILTER_STORAGE_KEY, normalizedFilter);
         }
-        const modelChanged = WonderScreenModel.getInstance().setAttributeFilter(normalizedFilter);
+        const modelChanged = this.getModel().setAttributeFilter(normalizedFilter);
         if (modelChanged) {
             engine.synchronizeModels();
         }
     }
 
     getKanbanColumnConfigs() {
-        const model = WonderScreenModel.getInstance();
+        const model = this.getModel();
         return [
             {
                 column: this.Root.querySelector('.kanban-enemy-column'),
@@ -839,12 +848,19 @@ class ScreenWonders extends Panel {
         this.kanbanRefreshEventNames.forEach(eventName => engine.on(eventName, this.refreshKanbanColumnsListener, this));
         this.Root.querySelector('.wonders-screen-scrollable')?.addEventListener('scroll', this.hideVisibleDetailsListener);
 
+        this.closeButton = this.Root.querySelector("fxs-close-button");
+        if (this.closeButton) {
+            this.closeButton.addEventListener('action-activate', this.closeListener);
+        }
+        else {
+            console.warn('bigwests-wonder-screen: close button not found during attach');
+        }
 
-        const closeButton = MustGetElement("fxs-close-button", this.Root);
-        closeButton.addEventListener('action-activate', this.closeListener);
+        const model = this.getModel();
+        model.setScreenOpen(true);
 
         const modelStart = getPerfNow();
-        const modelRefreshed = WonderScreenModel.getInstance().updateForOpen();
+        const modelRefreshed = model.updateForOpen();
         logPerfDuration('open updateForOpen call', modelStart, modelRefreshed ? '(refreshed)' : '(cached)');
 
         const defaultListStart = getPerfNow();
@@ -865,6 +881,11 @@ class ScreenWonders extends Panel {
     }
 
     onDetach() {
+        this.getModel().setScreenOpen(false);
+        if (this.closeButton) {
+            this.closeButton.removeEventListener('action-activate', this.closeListener);
+            this.closeButton = null;
+        }
         this.Root.removeEventListener(InputEngineEventName, this.engineInputListener);
         window.removeEventListener(InputEngineEventName, this.engineInputListener, true);
         document.removeEventListener(InputEngineEventName, this.engineInputListener, true);

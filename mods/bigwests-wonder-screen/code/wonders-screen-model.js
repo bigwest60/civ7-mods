@@ -8,6 +8,34 @@ const logPerfDuration = (label, start, details = '') => {
     console.log(`bigwests-wonder-screen perf: ${label} ${duration}ms${details ? ` ${details}` : ''}`);
 };
 
+const HEALTH_STORAGE_KEY = 'bigwest-wonder-screen:model-health';
+const getSafeRequestFrame = callback => {
+    if (typeof window.requestAnimationFrame == 'function') {
+        return window.requestAnimationFrame(callback);
+    }
+    return window.setTimeout(callback, 16);
+};
+const getSafeCancelFrame = handle => {
+    if (typeof window.cancelAnimationFrame == 'function') {
+        window.cancelAnimationFrame(handle);
+    }
+    else {
+        window.clearTimeout(handle);
+    }
+};
+const writeHealthMarker = (tag, error) => {
+    try {
+        const marker = { tag, at: (new Date()).toISOString() };
+        if (error instanceof Error) {
+            marker.message = error.message;
+            marker.stack = error.stack;
+        }
+        window.localStorage?.setItem(HEALTH_STORAGE_KEY, JSON.stringify(marker));
+    }
+    catch (_) {
+    }
+};
+
 export class WonderScreenModel {
     constructor() {
         this._availableWonders = [];
@@ -33,10 +61,201 @@ export class WonderScreenModel {
         this._constructibleIconCache = new Map();
         this._compactBonusCache = new Map();
         this._cultureVictoryHash = undefined;
-        this._needsOpenRefresh = true;
+        this.markNeedsRefresh('init');
 
         // Model version number for external compatibility such as claimed-wonders-notation mod
         this._version = 2;
+        this._screenOpen = false;
+        this._isInitialized = false;
+        this._refreshHandle = 0;
+        this._healthWarnings = new Set();
+        this._warnedEventWarnings = new Set();
+        this._pendingEventRefresh = false;
+        this._onEventUpdate = this.onEventUpdate.bind(this);
+        this._onConstructibleAdded = this.onConstructibleAddedToMap.bind(this);
+        this._onConstructibleVisibilityChanged = this.onConstructibleVisibilityChanged.bind(this);
+        this._onWonderCompleted = this.onWonderCompleted.bind(this);
+        this._onCultureTreeRevealed = this.onCultureTreeRevealed.bind(this);
+    }
+
+    normalizeId(value) {
+        const parsed = Number.parseInt(value, 10);
+        return Number.isFinite(parsed) ? parsed : -1;
+    }
+
+    warnOnce(tag, ...args) {
+        if (this._healthWarnings.has(tag)) {
+            return;
+        }
+        this._healthWarnings.add(tag);
+        console.warn(`bigwests-wonder-screen: ${tag}`, ...args);
+    }
+
+    reportError(tag, error) {
+        this.warnOnce(tag, error);
+        writeHealthMarker(tag, error);
+    }
+
+    getLocalPlayerId() {
+        return this.normalizeId(GameContext?.localPlayerID);
+    }
+
+    getPlayerIdFromEvent(event) {
+        return this.normalizeId(event?.playerID ?? event?.player ?? event?.PlayerID ?? event?.Player);
+    }
+
+    getConstructibleTypeFromEvent(event) {
+        return event?.constructibleType
+            ?? event?.ConstructibleType
+            ?? event?.Data?.constructibleType
+            ?? this.lookupConstructibleTypeFromComponentId(event?.constructible ?? event?.constructibleID ?? event?.constructibleId ?? event?.ComponentID);
+    }
+
+    getConstructibleByComponentID(componentId) {
+        return Constructibles?.getByComponentID?.(componentId) ?? null;
+    }
+
+    lookupConstructibleTypeFromComponentId(componentId) {
+        return this.getConstructibleByComponentID(componentId)?.type ?? null;
+    }
+
+    getLocationFromEvent(event) {
+        const loc = event?.location ?? event?.loc ?? event?.Location ?? event?.Position;
+        const x = loc?.x ?? loc?.X;
+        const y = loc?.y ?? loc?.Y;
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+            return { x, y };
+        }
+        return null;
+    }
+
+    getConstructibleTable() {
+        return GameInfo?.Constructibles;
+    }
+
+    getPlayer(playerId) {
+        return Players?.get?.(playerId) ?? null;
+    }
+
+    getCity(cityId) {
+        return Cities?.get?.(cityId) ?? null;
+    }
+
+    getMapCityFromXY(location) {
+        if (!GameplayMap?.getOwningCityFromXY || !location || !Number.isFinite(location.x) || !Number.isFinite(location.y)) {
+            return null;
+        }
+        try {
+            return GameplayMap.getOwningCityFromXY(location.x, location.y);
+        }
+        catch (error) {
+            this.reportError('failed to read owning city', error);
+            return null;
+        }
+    }
+
+    getMapRevealedState(cityId, location) {
+        if (!GameplayMap?.getRevealedState || !location || !Number.isFinite(this.getLocalPlayerId())) {
+            return RevealedStates?.HIDDEN ?? 0;
+        }
+        try {
+            return GameplayMap.getRevealedState(this.getLocalPlayerId(), location.x, location.y);
+        }
+        catch (error) {
+            this.reportError('failed to read map reveal state', error);
+            return RevealedStates?.HIDDEN ?? 0;
+        }
+    }
+
+    getMapConstructibles(location) {
+        const mapConstructibles = MapConstructibles?.getConstructibles;
+        if (!mapConstructibles || !location || !Number.isFinite(location.x) || !Number.isFinite(location.y)) {
+            return [];
+        }
+        try {
+            return MapConstructibles.getConstructibles(location.x, location.y) ?? [];
+        }
+        catch (error) {
+            this.reportError('failed to get map constructibles', error);
+            return [];
+        }
+    }
+
+    getHeadSelectedCity() {
+        return UI?.Player?.getHeadSelectedCity?.() ?? null;
+    }
+
+    getBuildableWondersForCity(city) {
+        const cityOps = Game?.CityOperations;
+        const operationTypes = CityOperationTypes;
+        const queryTypes = CityQueryType;
+        if (!cityOps?.canStartQuery || !operationTypes?.BUILD || !queryTypes?.Constructible || !city?.id) {
+            return [];
+        }
+        try {
+            return cityOps.canStartQuery(city.id, CityOperationTypes.BUILD, CityQueryType.Constructible);
+        }
+        catch (error) {
+            this.reportError('failed to query city wonder buildability', error);
+            return [];
+        }
+    }
+
+    getLocalPlayerCity() {
+        const player = this.getPlayer(this.getLocalPlayerId());
+        return player ?? null;
+    }
+
+    markNeedsRefresh(source) {
+        this._needsOpenRefresh = true;
+        this.queueRefresh(source);
+    }
+
+    queueRefresh(source = 'event') {
+        this._needsOpenRefresh = true;
+        if (!this._isInitialized) {
+            return;
+        }
+
+        if (!this._screenOpen) {
+            return;
+        }
+
+        if (this._refreshHandle) {
+            return;
+        }
+        this._refreshHandle = getSafeRequestFrame(() => {
+            this._refreshHandle = 0;
+            this._pendingEventRefresh = false;
+            this.update();
+        });
+    }
+
+    clearRefreshRequest() {
+        if (!this._refreshHandle) {
+            return;
+        }
+        getSafeCancelFrame(this._refreshHandle);
+        this._refreshHandle = 0;
+        this._pendingEventRefresh = false;
+    }
+
+    onEventUpdate(event) {
+        this.markNeedsRefresh(`event:${event?.type ?? 'unknown'}`);
+    }
+
+    setScreenOpen(isOpen) {
+        const next = !!isOpen;
+        if (this._screenOpen === next) {
+            return;
+        }
+        this._screenOpen = next;
+        if (!next) {
+            this.clearRefreshRequest();
+        }
+        if (this._screenOpen && this._needsOpenRefresh) {
+            this.queueRefresh('screen-open');
+        }
     }
 
     get wonderData() {
@@ -167,14 +386,18 @@ export class WonderScreenModel {
     }
 
     static HasWonder(x, y) {
-        const constructibles = MapConstructibles.getConstructibles(x, y);
+        const constructibles = MapConstructibles?.getConstructibles?.(x, y) ?? [];
         for (let i = 0; i < constructibles.length; i++) {
             const constructibleID = constructibles[i];
-            const existingConstructible = Constructibles.getByComponentID(constructibleID);
+            const existingConstructible = Constructibles?.getByComponentID?.(constructibleID);
+            if (!existingConstructible?.type) {
+                continue;
+            }
 
-            let constructibleDef = GameInfo.Constructibles.lookup(existingConstructible.type);
+            const constructibleDef = GameInfo?.Constructibles?.lookup?.(existingConstructible.type);
             if (constructibleDef != null && constructibleDef.ConstructibleClass == "WONDER") {
-                const revealedState = GameplayMap.getRevealedState(GameContext.localPlayerID, x, y);
+                const localPlayerId = GameContext?.localPlayerID;
+                const revealedState = localPlayerId != null ? GameplayMap?.getRevealedState?.(localPlayerId, x, y) ?? (RevealedStates?.HIDDEN ?? 0) : (RevealedStates?.HIDDEN ?? 0);
                 return { wonder: constructibleDef.ConstructibleType, complete: existingConstructible.complete, visible: revealedState, constructibleId: existingConstructible.id?.id ?? constructibleID?.id ?? null };
             }
         }
@@ -183,101 +406,139 @@ export class WonderScreenModel {
     }
 
     onWonderCompleted(event) {
-        const wonder = GameInfo.Wonders.lookup(event.constructibleType);
-        const owningCityID = GameplayMap.getOwningCityFromXY(event.location.x, event.location.y);
-        const revealedState = GameplayMap.getRevealedState(GameContext.localPlayerID, event.location.x, event.location.y);
-        const wonderInfo = WonderScreenModel.HasWonder(event.location.x, event.location.y);
+        const constructibleType = this.getConstructibleTypeFromEvent(event);
+        if (!constructibleType) {
+            return;
+        }
+        const wonder = this.lookupGameInfo('Wonders', constructibleType);
+        if (!wonder) {
+            return;
+        }
+        const location = this.getLocationFromEvent(event);
+        if (!location) {
+            return;
+        }
+        const owningCityID = this.getMapCityFromXY(location);
+        if (!owningCityID) {
+            return;
+        }
+        const revealedState = this.getMapRevealedState(owningCityID, location);
+        const wonderInfo = WonderScreenModel.HasWonder(location.x, location.y);
 
-        const city = Cities.get(owningCityID);
+        const city = this.getCity(owningCityID);
         if (!city) {
             return;
         }
-        const player = Players.get(owningCityID.owner);
+        const player = this.getPlayer(owningCityID.owner);
         if (!player) {
             return;
         }
         const leaderType = player.leaderType;
-        const leader = GameInfo.Leaders.lookup(leaderType);
+        const leader = this.lookupGameInfo('Leaders', leaderType);
+        if (!leader) {
+            return;
+        }
         const data = { wonder: wonder, city: owningCityID, cityName: city.name, leaderName: leader.Name, owningPlayerId: owningCityID.owner, visible: revealedState, constructibleId: wonderInfo?.constructibleId ?? null, completionTurn: Game.turn };
         this._completedWonders.set(wonder.ConstructibleType, data);
         this._wondersInProgress.delete(wonder.ConstructibleType);
         this._wondersBuildableByCity.delete(wonder.ConstructibleType);
-        this._needsOpenRefresh = true;
+        this.markNeedsRefresh('wonder-completed');
     }
 
     onConstructibleAddedToMap(event) {
-        const constructibleInfo = GameInfo.Constructibles.lookup(event.constructibleType);
-        const owningCityID = GameplayMap.getOwningCityFromXY(event.location.x, event.location.y);
-        if (constructibleInfo.ConstructibleClass == "WONDER") {
-            const revealedState = GameplayMap.getRevealedState(GameContext.localPlayerID, event.location.x, event.location.y);
-            const completed = (event?.percentComplete ?? 0) == 100;
-            const wonderInfo = WonderScreenModel.HasWonder(event.location.x, event.location.y);
-
-            const wonder = constructibleInfo.ConstructibleType;
-            const city = Cities.get(owningCityID);
-            if (!city) {
-                return;
-            }
-            const player = Players.get(owningCityID.owner);
-            if (!player) {
-                return;
-            }
-            const leaderType = player.leaderType;
-            const leader = GameInfo.Leaders.lookup(leaderType);
-            const data = { wonder: wonder, city: owningCityID, cityName: city.name, leaderName: leader.Name, owningPlayerId: owningCityID.owner, visible: revealedState, constructibleId: wonderInfo?.constructibleId ?? null };
-            if (!completed) {
-                if (!this._wondersInProgress.has(wonder)) {
-                    this._wondersInProgress.set(wonder, []);
-                }
-                this._wondersInProgress.get(wonder).push(data);
-            }
-            else {
-                this._completedWonders.set(wonder, data);
-            }
-            this._needsOpenRefresh = true;
+        const constructibleType = this.getConstructibleTypeFromEvent(event);
+        const constructibleInfo = this.lookupGameInfo('Constructibles', constructibleType);
+        if (!constructibleInfo || constructibleInfo.ConstructibleClass != 'WONDER') {
+            return;
         }
+        const location = this.getLocationFromEvent(event);
+        if (!location) {
+            return;
+        }
+        const owningCityID = this.getMapCityFromXY(location);
+        if (!owningCityID) {
+            return;
+        }
+        const revealedState = this.getMapRevealedState(owningCityID, location);
+        const completed = (event?.percentComplete ?? 0) == 100;
+        const wonderInfo = WonderScreenModel.HasWonder(location.x, location.y);
+
+        const wonder = constructibleInfo.ConstructibleType;
+        const city = this.getCity(owningCityID);
+        if (!city) {
+            return;
+        }
+        const player = this.getPlayer(owningCityID.owner);
+        if (!player) {
+            return;
+        }
+        const leaderType = player.leaderType;
+        const leader = this.lookupGameInfo('Leaders', leaderType);
+        const leaderName = leader?.Name ?? leaderType ?? '';
+        const data = { wonder: wonder, city: owningCityID, cityName: city.name, leaderName: leaderName, owningPlayerId: owningCityID.owner, visible: revealedState, constructibleId: wonderInfo?.constructibleId ?? null };
+        if (!completed) {
+            if (!this._wondersInProgress.has(wonder)) {
+                this._wondersInProgress.set(wonder, []);
+            }
+            this._wondersInProgress.get(wonder).push(data);
+        }
+        else {
+            this._completedWonders.set(wonder, data);
+        }
+        this.markNeedsRefresh('constructible-added');
     }
+
 
     onConstructibleVisibilityChanged(event) {
-        const constructibleInfo = GameInfo.Constructibles.lookup(event.constructibleType);
-        if (constructibleInfo.ConstructibleClass == "WONDER") {
-            const existingConstructible = Constructibles.getByComponentID(event.constructible);
-            if (!existingConstructible) {
+        const constructibleType = this.getConstructibleTypeFromEvent(event);
+        const constructibleInfo = this.lookupGameInfo('Constructibles', constructibleType);
+        if (constructibleInfo?.ConstructibleClass != 'WONDER') {
+            return;
+        }
+
+        const existingConstructible = this.getConstructibleByComponentID(
+            event?.constructible ?? event?.constructibleID ?? event?.constructibleId ?? event?.ComponentID ?? event?.Data?.constructible
+        );
+        if (!existingConstructible) {
+            return;
+        }
+        const location = this.getLocationFromEvent(event);
+        const owningCityID = this.getMapCityFromXY(location);
+        const revealedState = this.getMapRevealedState(owningCityID, location);
+        if (existingConstructible.complete) {
+            let data = this._completedWonders.get(constructibleType);
+            if (!data) {
                 return;
             }
-            const revealedState = GameplayMap.getRevealedState(GameContext.localPlayerID, event.location.x, event.location.y);
-            if (existingConstructible.complete) {
-                let data = this._completedWonders.get(constructibleInfo.ConstructibleType);
-                if (!data) {
-                    return;
+            // Use event visibility as getRevealedState doesn't seem to be up to date yet.
+            data.visible = event?.visibility ?? revealedState;
+            this._completedWonders.set(constructibleType, data);
+            this.markNeedsRefresh('constructible-visibility-complete');
+            return;
+        }
+
+        let inProgressWonders = this._wondersInProgress.get(constructibleType);
+        if (!inProgressWonders) {
+            return;
+        }
+        if (!owningCityID) {
+            return;
+        }
+        for (let i = 0; i < inProgressWonders.length; ++i) {
+            let wonderData = inProgressWonders[i];
+            if (ComponentID.isMatch(wonderData.city, owningCityID)) {
+                if (wonderData.visible != revealedState) {
+                    // constructible visiblity changed is also called when placing constructibles
+                    // don't needlessly recalc our model if the visibility isn't changing
+                    inProgressWonders[i].visible = revealedState;
+                    this._wondersInProgress.set(constructibleType, inProgressWonders);
+                    this.markNeedsRefresh('constructible-visibility-progress');
                 }
-                // Use event visibility as getRevealedState doesn't seem to be up to date yet.
-                data.visible = event.visibility;
-                this._completedWonders.set(constructibleInfo.ConstructibleType, data);
-                this._needsOpenRefresh = true;
-            }
-            else {
-                let inProgressWonders = this._wondersInProgress.get(constructibleInfo.ConstructibleType);
-                if (!inProgressWonders) {
-                    return;
-                }
-                const owningCityID = GameplayMap.getOwningCityFromXY(event.location.x, event.location.y);
-                for (let i = 0; i < inProgressWonders.length; ++i) {
-                    let wonderData = inProgressWonders[i];
-                    if (ComponentID.isMatch(wonderData.city, owningCityID)) {
-                        if (wonderData.visible != revealedState) {
-                            // constructible visiblity changed is also called when placing constructibles
-                            // don't needlessly recalc our model if the visibility isn't changing
-                            inProgressWonders[i].visible = revealedState;
-                            this._wondersInProgress.set(constructibleInfo.ConstructibleType, inProgressWonders);
-                            this._needsOpenRefresh = true;
-                        }
-                        break;
-                    }
-                }
+                break;
             }
         }
     }
+
 
     updateBuildableWonders() {
         const start = getPerfNow();
@@ -285,14 +546,18 @@ export class WonderScreenModel {
         const completedWondersData = [...this._completedWonders.values()];
         const incompleteWonders = this._availableWonders.filter(w => !completedWondersData.some(c => c.wonder == w.ConstructibleType));
         const incompleteWonderTypes = new Set(incompleteWonders.map(w => w.ConstructibleType));
-        const selectedCityID = UI.Player.getHeadSelectedCity();
+        const selectedCityID = this.getHeadSelectedCity();
 
-        const player = Players.get(GameContext.localPlayerID);
+        const player = this.getPlayer(this.getLocalPlayerId());
         if (!player?.Cities) {
             logPerfDuration('updateBuildableWonders', start, '(no player cities)');
             return;
         }
         const cities = player.Cities.getCities();
+        if (!Array.isArray(cities)) {
+            logPerfDuration('updateBuildableWonders', start, '(no cities list)');
+            return;
+        }
         let queriedCities = 0;
         let queryResults = 0;
         let validWonderEntries = 0;
@@ -303,13 +568,13 @@ export class WonderScreenModel {
             }
 
             queriedCities++;
-            const cityQueryResults = Game.CityOperations.canStartQuery(city.id, CityOperationTypes.BUILD, CityQueryType.Constructible);
+            const cityQueryResults = this.getBuildableWondersForCity(city);
             queryResults += cityQueryResults.length;
             for (const { index, result } of cityQueryResults) {
                 if (!result) {
                     continue;
                 }
-                const constructible = GameInfo.Constructibles.lookup(index);
+                const constructible = this.lookupGameInfo('Constructibles', index);
                 if (!constructible || constructible.ConstructibleClass != "WONDER" || !incompleteWonderTypes.has(constructible.ConstructibleType)) {
                     continue;
                 }
@@ -338,27 +603,38 @@ export class WonderScreenModel {
     intializeCompletedWonders() {
         this._completedWonders = new Map();
         this._wondersInProgress = new Map();
-        const width = GameplayMap.getGridWidth();
-        const height = GameplayMap.getGridHeight();
+        const width = GameplayMap?.getGridWidth?.();
+        const height = GameplayMap?.getGridHeight?.();
+        if (!Number.isFinite(width) || !Number.isFinite(height)) {
+            return;
+        }
         for (let x = 0; x < width; x++) {
             for (let y = 0; y < height; y++) {
                 let wonderInfo = WonderScreenModel.HasWonder(x, y);
                 if (wonderInfo != null) {
                     let wonder = wonderInfo.wonder;
 
-                    const owningCityID = GameplayMap.getOwningCityFromXY(x, y);
+                    const owningCityID = this.getMapCityFromXY({x, y});
 
-                    const city = Cities.get(owningCityID);
+                    const city = this.getCity(owningCityID);
                     if (!city) {
                         continue;
                     }
-                    const player = Players.get(owningCityID.owner);
+                    const player = this.getPlayer(owningCityID.owner);
                     if (!player) {
                         continue;
                     }
                     const leaderType = player.leaderType;
-                    const leader = GameInfo.Leaders.lookup(leaderType);
-                    const data = { wonder: wonder, city: owningCityID, cityName: city.name, leaderName: leader.Name, owningPlayerId: owningCityID.owner, visible: wonderInfo.visible, constructibleId: wonderInfo.constructibleId };
+                    const leader = this.lookupGameInfo('Leaders', leaderType);
+                    const data = {
+                        wonder: wonder,
+                        city: owningCityID,
+                        cityName: city.name,
+                        leaderName: leader?.Name ?? '',
+                        owningPlayerId: owningCityID.owner,
+                        visible: wonderInfo.visible,
+                        constructibleId: wonderInfo.constructibleId,
+                    };
 
                     if (wonderInfo.complete) {
                         this._completedWonders.set(wonder, data);
@@ -377,10 +653,9 @@ export class WonderScreenModel {
     initialize() {
         console.log(`bigwests-wonder-screen: WonderScreenModel::initialize`);
         this._availableWonders = [];
-        for (let i = 0; i < GameInfo.Constructibles.length; ++i) {
-            if (GameInfo.Constructibles[i].ConstructibleClass == "WONDER") {
-                this.ensureAvailableWonder(GameInfo.Constructibles[i].ConstructibleType, GameInfo.Constructibles[i].Age);
-            }
+        const constructibles = this.getGameInfoRows('Constructibles', row => row.ConstructibleClass == 'WONDER');
+        for (const constructible of constructibles) {
+            this.ensureAvailableWonder(constructible.ConstructibleType, constructible.Age);
         }
 
         this.getGameInfoRows('Wonders').forEach(wonderInfo => {
@@ -390,9 +665,7 @@ export class WonderScreenModel {
             }
         });
 
-        STATIC_WONDER_DEFINITIONS.forEach(wonderInfo => {
-            this.ensureAvailableWonder(wonderInfo.ConstructibleType, wonderInfo.Age, wonderInfo);
-        });
+        STATIC_WONDER_DEFINITIONS.forEach(wonderInfo => this.ensureAvailableWonder(wonderInfo.ConstructibleType, wonderInfo.Age, wonderInfo));
 
         this.intializeCompletedWonders();
         this.initializeUnlockData();
@@ -400,23 +673,33 @@ export class WonderScreenModel {
         this.rebuildWonderData();
         this._needsOpenRefresh = false;
 
-        engine.on("WonderCompleted", this.onWonderCompleted, this);
-        engine.on('ConstructibleAddedToMap', this.onConstructibleAddedToMap, this);
-        engine.on('ConstructibleVisibilityChanged', this.onConstructibleVisibilityChanged, this);
-        engine.on('CultureTreeRevealed', this.onCultureTreeRevealed, this);
-        engine.on('CityAddedToMap', this.update, this);
-        engine.on('CityRemovedFromMap', this.update, this);
-        engine.on('CityTileOwnershipChanged', this.update, this);
-        engine.on('CitySelectionChanged', this.update, this);
-        engine.on('CityProductionChanged', this.update, this);
-        engine.on('CityProductionQueueChanged', this.update, this);
+        this._isInitialized = true;
+
+        if (!engine?.on) {
+            this.warnOnce('engine event registration unavailable');
+            this._isInitialized = true;
+            return;
+        }
+        engine.on("WonderCompleted", this._onWonderCompleted, this);
+        engine.on('ConstructibleAddedToMap', this._onConstructibleAdded, this);
+        engine.on('ConstructibleVisibilityChanged', this._onConstructibleVisibilityChanged, this);
+        engine.on('CultureTreeRevealed', this._onCultureTreeRevealed, this);
+        engine.on('CityAddedToMap', this._onEventUpdate, this);
+        engine.on('CityRemovedFromMap', this._onEventUpdate, this);
+        engine.on('CityTileOwnershipChanged', this._onEventUpdate, this);
+        engine.on('CitySelectionChanged', this._onEventUpdate, this);
+        engine.on('CityProductionChanged', this._onEventUpdate, this);
+        engine.on('CityProductionQueueChanged', this._onEventUpdate, this);
 
     }
 
     onCultureTreeRevealed(event) {
-        if (event.player == GameContext.localPlayerID) {
+        if (!event) {
+            return;
+        }
+        if (this.getPlayerIdFromEvent(event) == this.getLocalPlayerId()) {
             this.initalizeUnlocksForTree(event.tree);
-            this._needsOpenRefresh = true;
+            this.markNeedsRefresh('culture tree revealed');
         }
     }
 
@@ -438,13 +721,17 @@ export class WonderScreenModel {
     }
 
     initalizeUnlocksForTree(tree) {
-        const treeObject = Game.ProgressionTrees.getTree(GameContext.localPlayerID, tree);
+        const localPlayerId = this.getLocalPlayerId();
+        const treeObject = Game?.ProgressionTrees?.getTree?.(localPlayerId, tree);
+        if (!treeObject) {
+            return;
+        }
         for (let eNode of treeObject?.nodes ?? []) {
             const nodeInfo = GameInfo.ProgressionTreeNodes.lookup(eNode.nodeType);
             if (!nodeInfo) {
                 continue;
             }
-            const nodeData = Game.ProgressionTrees.getNode(GameContext.localPlayerID, eNode.nodeType);
+            const nodeData = Game.ProgressionTrees.getNode(localPlayerId, eNode.nodeType);
             if (!nodeData) {
                 continue;
             }
@@ -501,10 +788,16 @@ export class WonderScreenModel {
     initializeUnlockData() {
         console.log(`bigwests-wonder-screen: initalizeUnlockData`);
         this.initializeGlobalWonderUnlockData();
-        const player = Players.get(GameContext.localPlayerID);
-        this.initalizeUnlocksForTree(player.Techs.getTreeType());
+        const player = this.getPlayer(this.getLocalPlayerId());
+        if (!player) {
+            return;
+        }
 
-        const cultureTrees = player.Culture?.getAvailableTrees() ?? [];
+        if (player.Techs?.getTreeType) {
+            this.initalizeUnlocksForTree(player.Techs.getTreeType());
+        }
+
+        const cultureTrees = player.Culture?.getAvailableTrees?.() ?? [];
         for (let treeType of cultureTrees) {
             this.initalizeUnlocksForTree(treeType);
         }
@@ -512,7 +805,8 @@ export class WonderScreenModel {
 
     getUnlockedWonders(nodeData) {
         let unlockedWonders = [];
-        for (let i of nodeData.unlockIndices) {
+        const unlockIndices = nodeData?.unlockIndices ?? [];
+        for (let i of unlockIndices) {
             const unlockInfo = GameInfo.ProgressionTreeNodeUnlocks[i];
             if (unlockInfo && !unlockInfo.Hidden) {
                 if (unlockInfo.TargetKind == "KIND_CONSTRUCTIBLE") {

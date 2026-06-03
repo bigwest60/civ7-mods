@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<Mod id="bigwests-wonder-screen" version="2.3" xmlns="ModInfo">
+  <Mod id="bigwests-wonder-screen" version="2.4" xmlns="ModInfo">
   <Properties>
     <Name>BigWest's Wonder Screen</Name>
     <Description>Displays wonder status for the current age with a responsive layout for BigWest's monitor.</Description>
@@ -7,9 +7,9 @@
     <Package>Mod</Package>
     <AffectsSavedGames>0</AffectsSavedGames>
     <!-- properties for TCS Improved Mod Page -->
-    <Version>2.3</Version>
+    <Version>2.4</Version>
     <SpecialThanks>This mod was forked from Wonders Screen by KayleeR. Original localization by Webrok(ru) and Gusjeon(kr).</SpecialThanks>
-    <LastUpdated>2026-05-30</LastUpdated>
+    <LastUpdated>2026-06-03</LastUpdated>
   </Properties>
   <Dependencies>
     <Mod id="base-standard" title="LOC_MODULE_BASE_STANDARD_NAME" />
