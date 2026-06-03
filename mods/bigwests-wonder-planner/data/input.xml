@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Database>
+  <InputActions>
+    <Row ActionId="bigwests-wonder-planner-toggle" DeviceType="Keyboard" Name="LOC_BIGWESTS_WONDER_PLANNER_HOTKEY_NAME" Description="LOC_BIGWESTS_WONDER_PLANNER_HOTKEY_DESCRIPTION" />
+  </InputActions>
+  <InputContextConstraints>
+    <Row ActionId="bigwests-wonder-planner-toggle" ContextId="World" />
+  </InputContextConstraints>
+  <InputActionDefaultGestures>
+    <Row ActionId="bigwests-wonder-planner-toggle" Index="0" GestureType="KBMouse" GestureData="KEY_CONTROL+KEY_W" />
+  </InputActionDefaultGestures>
+</Database>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod id="bigwests-wonder-planner" version="1" xmlns="ModInfo">
+  <Properties>
+    <Name>BigWest's Wonder Planner</Name>
+    <Description>Selected-city wonder placement planner with city-radius overlays, legal plot highlights, and opportunity-cost ranking.</Description>
+    <Authors>BigWest</Authors>
+    <Package>Mod</Package>
+    <AffectsSavedGames>0</AffectsSavedGames>
+    <Version>1.0</Version>
+    <LastUpdated>2026-06-02</LastUpdated>
+  </Properties>
+  <Dependencies>
+    <Mod id="base-standard" title="LOC_MODULE_BASE_STANDARD_NAME" />
+  </Dependencies>
+  <References />
+  <ActionCriteria>
+    <Criteria id="always">
+      <AlwaysMet />
+    </Criteria>
+  </ActionCriteria>
+  <ActionGroups>
+    <ActionGroup id="bigwests-wonder-planner-shell-input" scope="shell" criteria="always">
+      <Actions>
+        <UpdateText>
+          <Item>text/loc.sql</Item>
+        </UpdateText>
+        <UpdateDatabase>
+          <Item>data/input.xml</Item>
+        </UpdateDatabase>
+      </Actions>
+    </ActionGroup>
+    <ActionGroup id="bigwests-wonder-planner-game-ui" scope="game" criteria="always">
+      <Properties>
+        <LoadOrder>110</LoadOrder>
+      </Properties>
+      <Actions>
+        <UIScripts>
+          <Item>ui/input/wonder-planner-hotkey-manager.js</Item>
+          <Item>ui/wonder-planner-hotkeys.js</Item>
+          <Item>ui/wonder-planner-candidates.js</Item>
+          <Item>ui/wonder-planner-scoring.js</Item>
+          <Item>ui/wonder-planner.js</Item>
+        </UIScripts>
+        <UpdateText>
+          <Item>text/loc.sql</Item>
+        </UpdateText>
+      </Actions>
+    </ActionGroup>
+  </ActionGroups>
+</Mod>
