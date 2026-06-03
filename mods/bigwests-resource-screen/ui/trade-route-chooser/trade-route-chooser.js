@@ -310,130 +310,137 @@ class TradeRouteChooser extends Panel {
     }
 
     defaultSort(a, b) {
-        if (this.failsAtBottom) {
-            const statusComparison = Number(b.route.status == TradeRouteStatus.SUCCESS) - Number(a.route.status == TradeRouteStatus.SUCCESS);
-            if (statusComparison !== 0) {
-                return statusComparison;
-            }
+        const statusComparison = this.compareRouteStatus(a, b);
+        if (statusComparison !== 0) {
+            return statusComparison;
         }
-        return (b.route.importPayloads.length) - (a.route.importPayloads.length);
+        return this.getPayloadCount(b.route) - this.getPayloadCount(a.route);
     }
 
     leaderSort(a, b) {
-        if (this.failsAtBottom) {
-            const statusComparison = Number(b.route.status == TradeRouteStatus.SUCCESS) -
-                Number(a.route.status == TradeRouteStatus.SUCCESS);
-            if (statusComparison !== 0) {
-                return statusComparison;
-            }
+        const statusComparison = this.compareRouteStatus(a, b);
+        if (statusComparison !== 0) {
+            return statusComparison;
         }
-        return b.route.leaderName.localeCompare(a.route.leaderName);
+        const aLeader = a.route?.leaderName ?? "";
+        const bLeader = b.route?.leaderName ?? "";
+        return bLeader.localeCompare(aLeader);
     }
 
     resourceSort(a, b) {
-        if (this.failsAtBottom) {
-            const statusComparison = Number(b.route.status == TradeRouteStatus.SUCCESS) -
-                Number(a.route.status == TradeRouteStatus.SUCCESS);
-            if (statusComparison !== 0) {
-                return statusComparison;
-            }
+        const statusComparison = this.compareRouteStatus(a, b);
+        if (statusComparison !== 0) {
+            return statusComparison;
         }
-        const aResourceCount = a.route.resourceCount.get(this.resourceSortBy)?.count || 0;
-        const bResourceCount = b.route.resourceCount.get(this.resourceSortBy)?.count || 0;
+        const aResourceCount = this.getRouteResourceCount(a.route, this.resourceSortBy);
+        const bResourceCount = this.getRouteResourceCount(b.route, this.resourceSortBy);
 
         const resourceComparison = bResourceCount - aResourceCount;
 
         if (resourceComparison === 0) {
-            return (b.route.importPayloads.length) - (a.route.importPayloads.length);
+            return this.getPayloadCount(b.route) - this.getPayloadCount(a.route);
         }
 
         return resourceComparison;
     }
 
     modernResourceSort(a, b) {
-        if (this.failsAtBottom) {
-            const statusComparison = Number(b.route.status == TradeRouteStatus.SUCCESS) -
-                Number(a.route.status == TradeRouteStatus.SUCCESS);
-            if (statusComparison !== 0) {
-                return statusComparison;
-            }
+        const statusComparison = this.compareRouteStatus(a, b);
+        if (statusComparison !== 0) {
+            return statusComparison;
         }
         const distantLandsKey = this.resourceSortBy + "_DISTANT_LANDS";
 
-        let aResourceCount = a.route.resourceCount.get(this.resourceSortBy)?.count || 0;
-        let bResourceCount = b.route.resourceCount.get(this.resourceSortBy)?.count || 0;
+        const getTotalCount = (route) => {
+            const baseCount = this.getRouteResourceCount(route, this.resourceSortBy);
+            const distantCount = this.getRouteResourceCount(route, distantLandsKey);
+            return baseCount + distantCount;
+        };
 
-        if (a.route.resourceCount.has(distantLandsKey) || b.route.resourceCount.has(distantLandsKey)) {
-            aResourceCount = aResourceCount + a.route.resourceCount.get(distantLandsKey)?.count || 0;
-            bResourceCount = bResourceCount + b.route.resourceCount.get(distantLandsKey)?.count || 0;
-        }
-
+        const aResourceCount = getTotalCount(a.route);
+        const bResourceCount = getTotalCount(b.route);
         const resourceComparison = bResourceCount - aResourceCount;
 
         if (resourceComparison === 0) {
-            return (b.route.importPayloads.length) - (a.route.importPayloads.length);
+            return this.getPayloadCount(b.route) - this.getPayloadCount(a.route);
         }
 
         return resourceComparison;
     }
 
     yieldSort(a, b) {
-        if (this.failsAtBottom) {
-            const statusComparison = Number(b.route.status == TradeRouteStatus.SUCCESS) -
-                Number(a.route.status == TradeRouteStatus.SUCCESS);
-            if (statusComparison !== 0) {
-                return statusComparison;
-            }
+        const statusComparison = this.compareRouteStatus(a, b);
+        if (statusComparison !== 0) {
+            return statusComparison;
         }
-        let aYieldCount = a.route.yieldCountMap.get(this.yieldSortBy) || 0;
-        let bYieldCount = b.route.yieldCountMap.get(this.yieldSortBy) || 0;
+        const aYieldCount = this.getRouteYieldCount(a.route, this.yieldSortBy);
+        const bYieldCount = this.getRouteYieldCount(b.route, this.yieldSortBy);
         const resourceComparison = bYieldCount - aYieldCount;
 
         if (resourceComparison === 0) {
-            return (b.route.importPayloads.length) - (a.route.importPayloads.length);
+            return this.getPayloadCount(b.route) - this.getPayloadCount(a.route);
         }
         return resourceComparison;
     }
 
     classSort(a, b) {
-        if (this.failsAtBottom) {
-            const statusComparison = Number(b.route.status == TradeRouteStatus.SUCCESS) -
-                Number(a.route.status == TradeRouteStatus.SUCCESS);
-            if (statusComparison !== 0) {
-                return statusComparison;
-            }
+        const statusComparison = this.compareRouteStatus(a, b);
+        if (statusComparison !== 0) {
+            return statusComparison;
         }
         const aClassCount = this.getClassCount(a.route, this.classSortBy);
         const bClassCount = this.getClassCount(b.route, this.classSortBy);
-        const stringA = JSON.stringify(aClassCount, null, 2)
-        const stringB = JSON.stringify(bClassCount, null, 2)
         const resourceComparison = bClassCount - aClassCount;
 
         if (resourceComparison === 0) {
-            return (b.route.importPayloads.length) - (a.route.importPayloads.length);
+            return this.getPayloadCount(b.route) - this.getPayloadCount(a.route);
         }
         return resourceComparison;
+    }
+
+    compareRouteStatus(a, b) {
+        if (!this.failsAtBottom) {
+            return 0;
+        }
+        return Number(b.route?.status == TradeRouteStatus.SUCCESS) - Number(a.route?.status == TradeRouteStatus.SUCCESS);
+    }
+
+    getRouteResourceCount(route, resourceType) {
+        return Number(route?.resourceCount?.get(resourceType)?.count ?? 0);
+    }
+
+    getRouteYieldCount(route, yieldType) {
+        return Number(route?.yieldCountMap?.get(yieldType) ?? 0);
+    }
+
+    getPayloadCount(route) {
+        return Number(route?.importPayloads?.length ?? 0);
     }
 
     getClassCount(route, resourceClass) {
         if (!this.routeClassCounts) {
             this.routeClassCounts = new Map();
         }
-        const value = this.routeClassCounts.get(route.city.name);
+        const cacheKey = route?.cityPlotIndex ?? route?.city?.name ?? route?.city?.id;
+        if (cacheKey === undefined) {
+            return 0;
+        }
+        const value = this.routeClassCounts.get(cacheKey);
         if (value !== undefined) {
             return value.get(resourceClass) || 0
         } else {
             const routeClasses = new Map();
-            for (const payload of route.importPayloads) {
+            for (const payload of route?.importPayloads ?? []) {
                 const resourceClassType = payload.ResourceClassType;
                 routeClasses.set(resourceClassType, (routeClasses.get(resourceClassType) ?? 0) + 1);
             }
-            this.routeClassCounts.set(route.city.name, routeClasses)
+            this.routeClassCounts.set(cacheKey, routeClasses)
             return routeClasses.get(resourceClass) || 0
         }
     }
 
     applySort() {
+        this.routeClassCounts = void 0;
         if (this.sortMode == "LOC_TRADE_LENS_SORT_DEFAULT") {
             if (this.classSortBy != 'ALL') {
                 this.tradeRoutes.sort((a, b) => this.classSort(a, b));
@@ -445,8 +452,9 @@ class TradeRouteChooser extends Panel {
         } else if (this.sortMode == "LOC_TRADE_LENS_SORT_BY_RESOURCE") {
             if (this.isModern) {
                 this.tradeRoutes.sort((a, b) => this.modernResourceSort(a, b));
+            } else {
+                this.tradeRoutes.sort((a, b) => this.resourceSort(a, b));
             }
-            this.tradeRoutes.sort((a, b) => this.resourceSort(a, b));           // arrow notation because need this.
         } else if (this.sortMode == "LOC_TRADE_LENS_SORT_BY_YIELD") {
             this.tradeRoutes.sort((a, b) => this.yieldSort(a, b));
         }
@@ -664,16 +672,18 @@ class TradeRouteChooser extends Panel {
         let resourceTypes = new Set();
 
         this.tradeRoutes.forEach(item => {
-            if (item.route.resourceCount instanceof Map) {
+            if (item.route?.resourceCount instanceof Map) {
                 for (const key of item.route.resourceCount.keys()) {
-                    resourceTypes.add(key);
+                    if (typeof key === "string") {
+                        resourceTypes.add(key);
+                    }
                 }
             }
         });
 
-        resourceTypes = Array.from(resourceTypes).filter(resource => !(resource.includes("DISTANT_LANDS"))).sort((a, b) => {
-            const valueA = resourceTableMap.get(a).ResourceClassType || '';
-            const valueB = resourceTableMap.get(b).ResourceClassType || '';
+        resourceTypes = Array.from(resourceTypes).filter(resource => typeof resource === "string" && !(resource.includes("DISTANT_LANDS"))).sort((a, b) => {
+            const valueA = resourceTableMap.get(a)?.ResourceClassType || '';
+            const valueB = resourceTableMap.get(b)?.ResourceClassType || '';
             const valueComparison = valueA.localeCompare(valueB)
             if (valueComparison === 0) {
                 return a.localeCompare(b);
@@ -703,15 +713,16 @@ class TradeRouteChooser extends Panel {
         let i = 0;
         let gridLine = document.createElement("div");
         gridLine.classList.add("flex", "flex-row", "mx-4", "mb-4");
-        let cached_resource = resourceTableMap.get(resourceTypes[0])
+        let cached_resource = resourceTableMap.get(resourceTypes[0]) ?? {Name: "Resource", ResourceClassType: "RESOURCECLASS_BONUS", Tooltip: " "};
         for (const resource of resourceTypes) {
-            if (i === limiter || resourceTableMap.get(resource).ResourceClassType !== cached_resource.ResourceClassType) {
+            const nextResourceMeta = resourceTableMap.get(resource) ?? cached_resource;
+            if (i === limiter || nextResourceMeta.ResourceClassType !== cached_resource.ResourceClassType) {
                 this.resourceSelector.appendChild(gridLine);
                 gridLine = document.createElement("div");
                 gridLine.classList.add("flex", "flex-row", "mx-4", "mb-4");
                 i = 0;
             }
-            cached_resource = resourceTableMap.get(resource)
+            cached_resource = nextResourceMeta;
 
             const selectionElement = document.createElement("fxs-chooser-item");
             selectionElement.setAttribute("select-on-focus", "true");
@@ -720,9 +731,10 @@ class TradeRouteChooser extends Panel {
             selectionElement.setAttribute("data-audio-group-ref", "audio-trade-route-chooser");
             selectionElement.setAttribute("data-icon-id", resource);
             selectionElement.setAttribute("select-on-activate", "true");
+            const classTypeText = cached_resource.ResourceClassType || "RESOURCECLASS_BONUS";
             const tooltipText = Locale.stylize("{1_Name: upper}[N]{2_Class}[N]{3_Tooltip}",
-                cached_resource.Name, Locale.compose("LOC_RESOURCECLASS_TOOLTIP_NAME",
-                    Locale.compose("LOC_" + cached_resource.ResourceClassType + "_NAME")), cached_resource.Tooltip);
+                cached_resource.Name ?? resource, Locale.compose("LOC_RESOURCECLASS_TOOLTIP_NAME",
+                    Locale.compose("LOC_" + classTypeText + "_NAME")), cached_resource.Tooltip ?? " ");
             selectionElement.setAttribute('data-tooltip-content', tooltipText);
             selectionElement.addEventListener('chooser-item-selected', this.resourceTracker);
             gridLine.appendChild(selectionElement);
@@ -749,7 +761,7 @@ class TradeRouteChooser extends Panel {
     setupYieldSelector(frame) {
         const yieldTypes = new Set([]);
         this.tradeRoutes.forEach(item => {
-            if (item.route.resourceCount instanceof Map) {
+            if (item.route?.yieldCountMap instanceof Map) {
                 for (const [key, value] of item.route.yieldCountMap.entries()) {
                     if (value > 0) {
                         yieldTypes.add(key);
@@ -874,45 +886,48 @@ class TradeRouteChooser extends Panel {
     onTrackFailsActivate(event) {
         if (event.target instanceof HTMLElement) {
             const isCurrentlyTracked = event.target.getAttribute('selected');
-            this.failsAtBottom = isCurrentlyTracked === 'true' ? true : false;
+            this.failsAtBottom = isCurrentlyTracked === 'true';
             this.applySort();
         }
     }
 
     onSwitchResourceActivate(event) {
-        if (this.resourceSelectionComponent != event.currentTarget) {
+        const target = event.currentTarget;
+        if (target && this.resourceSelectionComponent != target) {
             if (this.resourceSelectionComponent) {
                 this.resourceSelectionComponent.component.selected = false;
             }
-            this.resourceSelectionComponent = event.currentTarget;
+            this.resourceSelectionComponent = target;
             if (event.target instanceof HTMLElement) {
-                this.resourceSortBy = event.currentTarget.getAttribute('data-icon-id');
+                this.resourceSortBy = target.getAttribute('data-icon-id');
                 this.applySort();
             }
         }
     }
 
     onSwitchYieldActivate(event) {
-        if (this.yieldSelectionComponent != event.currentTarget) {
+        const target = event.currentTarget;
+        if (target && this.yieldSelectionComponent != target) {
             if (this.yieldSelectionComponent) {
                 this.yieldSelectionComponent.component.selected = false;
             }
-            this.yieldSelectionComponent = event.currentTarget;
+            this.yieldSelectionComponent = target;
             if (event.target instanceof HTMLElement) {
-                this.yieldSortBy = event.currentTarget.getAttribute('data-icon-id');
+                this.yieldSortBy = target.getAttribute('data-icon-id');
                 this.applySort();
             }
         }
     }
 
     onSwitchClassActivate(event) {
-        if (this.classSelectionComponent != event.currentTarget) {
+        const target = event.currentTarget;
+        if (target && this.classSelectionComponent != target) {
             if (this.classSelectionComponent) {
                 this.classSelectionComponent.component.selected = false;
             }
-            this.classSelectionComponent = event.currentTarget;
+            this.classSelectionComponent = target;
             if (event.target instanceof HTMLElement) {
-                this.classSortBy = event.currentTarget.getAttribute('data-icon-id');
+                this.classSortBy = target.getAttribute('data-icon-id');
                 this.applySort();
             }
         }

@@ -144,12 +144,10 @@ class TradeRoutesModelImpl {
                     const resourceYields = resourceInfoMap.get(payloadId)
                     resourceYields.forEach((value, key) => {
                       this.slthlogger(`yield: ${key}`, value);
-                      yieldMapCount.set(key, yieldMapCount.get(key) + 1);
+                      yieldMapCount.set(key, (yieldMapCount.get(key) ?? 0) + 1);
                     });
                 }
                 else {console.log(`Yield mapper had no entries for ${payloadId}`)}
-
-                payloadMap[payloadId] += 1;
             }
         }
 
