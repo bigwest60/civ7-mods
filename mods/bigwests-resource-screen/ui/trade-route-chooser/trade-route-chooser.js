@@ -567,12 +567,23 @@ class TradeRouteChooser extends Panel {
         const cityName = tradeRoute?.city?.name ?? "";
         const titleText = Locale.stylize("{1_Name: upper}", cityName);
         const routeDetails = [tradeRoute?.statusText, tradeRoute?.statusTooltip, tradeRoute?.statusTooltipReason, tradeRoute?.exportYieldsString]
+            .map(line => this.composeTooltipLine(line))
             .filter(Boolean)
             .filter((line, index, lines) => lines.indexOf(line) === index);
         if (routeDetails.length === 0) {
             return titleText;
         }
-        return `${titleText}[N]${routeDetails.join("[N]")}`;
+        return Locale.stylize(`${titleText}[N]${routeDetails.join("[N]")}`);
+    }
+
+    composeTooltipLine(line) {
+        if (!line || typeof line !== "string") {
+            return "";
+        }
+        if (line.startsWith("LOC_")) {
+            return Locale.compose(line);
+        }
+        return line;
     }
 
     handleTradeRouteSelected(routeEle, tradeRoute) {
