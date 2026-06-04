@@ -165,8 +165,8 @@ function normalizeMapPlotCoords(value) {
     if (GameplayMap.getIndexFromXY) return GameplayMap.getIndexFromXY(location.x, location.y);
     return -1;
   }, -1);
-  if (!Number.isFinite(index) || index < 0) return null;
-  return normalizePlotCoords(safe(() => GameplayMap.getLocationFromIndex(index), null));
+  if (!Number.isFinite(index) || index < 0) return location;
+  return normalizePlotCoords(safe(() => GameplayMap.getLocationFromIndex(index), null)) || location;
 }
 
 function plotKey(location) {
