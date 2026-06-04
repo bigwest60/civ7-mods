@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Database>
+  <InputActions>
+    <Row ActionId="bigwests-map-tack-optimizer-toggle" DeviceType="Keyboard" Name="LOC_BIGWESTS_MAP_TACK_OPTIMIZER_HOTKEY_NAME" Description="LOC_BIGWESTS_MAP_TACK_OPTIMIZER_HOTKEY_DESCRIPTION" />
+  </InputActions>
+  <InputContextConstraints>
+    <Row ActionId="bigwests-map-tack-optimizer-toggle" ContextId="World" />
+  </InputContextConstraints>
+  <InputActionDefaultGestures>
+    <Row ActionId="bigwests-map-tack-optimizer-toggle" Index="0" GestureType="KBMouse" GestureData="KEY_CONTROL+KEY_T" />
+  </InputActionDefaultGestures>
+</Database>
