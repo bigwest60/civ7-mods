@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.27-engine-click-pin";
+const BUILD_VERSION = "1.2.28-analyze-guard";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -2112,7 +2112,9 @@ function analyzeCity(center) {
   const plotEntries = radiusPlotIndexes
     .map((plotIndex) => {
       const location = getPlotLocation(plotIndex);
-      return location ? { location, candidates: getPlotTackCandidates(location, center, plotIndex) } : null;
+      if (!location) return null;
+      const candidates = safe(() => getPlotTackCandidates(location, center, plotIndex), []) || [];
+      return { location, candidates };
     })
     .filter(Boolean);
 
@@ -2152,7 +2154,25 @@ function refreshNow(immediate = false) {
     return;
   }
 
-  const analysis = analyzeCity(center);
+  const analyzeStart = Date.now();
+  let analysis;
+  try {
+    analysis = analyzeCity(center);
+  } catch (err) {
+    const message = err?.message || String(err);
+    const where = String(err?.stack || "").split("\n")[1]?.trim() || "";
+    log("analyze error", { center, message, where, build: BUILD_VERSION });
+    renderStatus("Analyze error @ " + formatLocation(center) + ": " + message.slice(0, 160));
+    STATE.radiusPlotIndexes = [];
+    STATE.candidates = [];
+    STATE.selected = [];
+    clearOverlay();
+    renderList(null, []);
+    updatePlaceButtonState();
+    return;
+  }
+  const analyzeMs = Date.now() - analyzeStart;
+  if (analyzeMs > 400) log("analyze slow", { center, analyzeMs, build: BUILD_VERSION });
   STATE.analysisCacheKey = getAnalysisCacheKey(center);
   STATE.analysisCache = analysis;
   STATE.radiusPlotIndexes = analysis.radiusPlotIndexes;
@@ -2167,7 +2187,8 @@ function refreshNow(immediate = false) {
   const positiveTacks = getPositiveYieldTackCount(analysis.selected);
   const candidateTileCount = new Set(analysis.candidates.map((candidate) => candidate.key)).size;
   const candidateText = analysis.selected.length ? "" : " | candidates " + analysis.candidates.length + " on " + candidateTileCount + " tiles";
-  renderStatus(pinText + formatLocation(center) + " | city radius 3 (7 wide) | best max-2 combos | " + positiveTacks + "/" + analysis.selected.length + " yield tacks on " + plannedTileCount + " tiles | net yield score " + planScore.toFixed(1) + candidateText + actionText);
+  const timingText = analyzeMs >= 400 ? "[" + analyzeMs + "ms] " : "";
+  renderStatus(timingText + pinText + formatLocation(center) + " | city radius 3 (7 wide) | best max-2 combos | " + positiveTacks + "/" + analysis.selected.length + " yield tacks on " + plannedTileCount + " tiles | net yield score " + planScore.toFixed(1) + candidateText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
 
