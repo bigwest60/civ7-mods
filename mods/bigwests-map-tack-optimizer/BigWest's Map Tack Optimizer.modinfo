@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Mod id="bigwests-map-tack-optimizer" version="19" xmlns="ModInfo">
+<Mod id="bigwests-map-tack-optimizer" version="20" xmlns="ModInfo">
   <Properties>
     <Name>BigWest's Map Tack Optimizer</Name>
     <Description>Shows a city radius preview and places Detailed Map Tacks recommendations from the hovered city center.</Description>
     <Authors>BigWest</Authors>
     <Package>Mod</Package>
     <AffectsSavedGames>0</AffectsSavedGames>
-    <Version>1.2.23-center-pin-fix</Version>
+    <Version>1.2.24-interface-mode-pin</Version>
     <LastUpdated>2026-06-04</LastUpdated>
   </Properties>
   <Dependencies>
@@ -42,6 +42,9 @@
         <UpdateText>
           <Item>text/loc.sql</Item>
         </UpdateText>
+        <UpdateDatabase>
+          <Item>data/interface-modes.xml</Item>
+        </UpdateDatabase>
       </Actions>
     </ActionGroup>
   </ActionGroups>

@@ -9,7 +9,7 @@ import ChoosePlotInterfaceMode from "/base-standard/ui/interface-modes/interface
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.23-center-pin-fix";
+const BUILD_VERSION = "1.2.24-interface-mode-pin";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const PIN_INTERFACE_MODE = "BWMTO_INTERFACEMODE_PIN_CENTER";
