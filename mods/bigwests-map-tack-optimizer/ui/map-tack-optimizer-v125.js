@@ -7,10 +7,11 @@ import { ConstructibleClassType, ExcludedItems, QuarterType } from "fs://game/de
 import TraitModifier from "fs://game/detailed-map-tacks/ui/map-tack-core/modifier/dmt-trait-modifier.js";
 import WorldInput from "/base-standard/ui/world-input/world-input.js";
 import { PlotCursor } from "/core/ui/input/plot-cursor.js";
+import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.25-worldinput-pin";
+const BUILD_VERSION = "1.2.26-worldinput-focus";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -2356,6 +2357,7 @@ function scheduleRefresh() {
 function onWorldPlotSelected(location, _previousLocation) {
   if (!STATE.enabled) return true;
   const coords = normalizePlotCoords(location) || safe(() => normalizePlotCoords(PlotCursor?.plotCursorCoords), null);
+  log("plot selected", { location, coords, build: BUILD_VERSION });
   if (coords) safe(() => pinCenter(coords));
   return false;
 }
@@ -2364,9 +2366,16 @@ function isDefaultInterfaceMode() {
   return safe(() => InterfaceMode.getCurrent?.() === "INTERFACEMODE_DEFAULT", true);
 }
 
+// In the default world mode WorldInput.trySelectPlot only fires when the world (not a DOM
+// element) holds focus, so clear focus to the world whenever we install our handler.
+function focusWorld() {
+  safe(() => FocusManager.get()?.clearFocus());
+}
+
 function installPlotPinHandler() {
   safe(() => WorldInput.setPlotSelectionHandler(onWorldPlotSelected));
   STATE.plotPinHandlerActive = true;
+  focusWorld();
 }
 
 function releasePlotPinHandler() {
@@ -2751,6 +2760,7 @@ function createUI() {
   STATE.forceButton = forceButton;
   STATE.listEl = list;
 
+  applyUiEnabledStyle();
   renderStatus("Press Ctrl+T or MT, select/hover center, then Pin Selected Center.");
 }
 
