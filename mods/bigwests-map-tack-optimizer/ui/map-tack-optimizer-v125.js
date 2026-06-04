@@ -5,11 +5,14 @@ import MapTackYield from "fs://game/detailed-map-tacks/ui/map-tack-core/dmt-map-
 import MapTackGenerics from "fs://game/detailed-map-tacks/ui/map-tack-core/dmt-map-tack-generics.js";
 import { ConstructibleClassType, ExcludedItems, QuarterType } from "fs://game/detailed-map-tacks/ui/map-tack-core/dmt-map-tack-constants.js";
 import TraitModifier from "fs://game/detailed-map-tacks/ui/map-tack-core/modifier/dmt-trait-modifier.js";
+import ChoosePlotInterfaceMode from "/base-standard/ui/interface-modes/interface-mode-choose-plot.js";
+import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
 const BUILD_VERSION = "1.2.23-center-pin-fix";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
+const PIN_INTERFACE_MODE = "BWMTO_INTERFACEMODE_PIN_CENTER";
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
 const STORAGE_ENABLED = MOD_ID + ":enabled";
 const STORAGE_OWNED_TACKS = MOD_ID + ":ownedTacks";
@@ -50,6 +53,29 @@ const CLASS_PRIORITY = {
   [ConstructibleClassType.IMPROVEMENT]: 0
 };
 
+// Civ VII routes map left-clicks through the engine WorldInput system, not DOM events.
+// Extending ChoosePlotInterfaceMode is the supported way to receive a plot click via
+// selectPlot(); Detailed Map Tacks uses the same pattern for placing tacks.
+class PinCenterInterfaceMode extends ChoosePlotInterfaceMode {
+  initialize() {
+    return true;
+  }
+  reset() {
+  }
+  decorate(_overlay, _modelGroup) {
+  }
+  decorateHover(_plotCoord, _overlay, _modelGroup) {
+  }
+  undecorate(_overlay, _modelGroup) {
+  }
+  selectPlot(plot, _previousPlot) {
+    const coords = normalizePlotCoords(plot);
+    if (coords) safe(() => pinCenter(coords));
+    this.isPlotProposed = false;
+    return false;
+  }
+}
+
 
 const STATE = {
   enabled: getStorageItem(STORAGE_ENABLED) === "1",
@@ -84,7 +110,8 @@ const STATE = {
   dockRetryTimer: null,
   dockRetryCount: 0,
   dockObserver: null,
-  dockWatchTimer: null
+  dockWatchTimer: null,
+  pinInterfaceModeRegistered: false
 };
 
 function safe(fn, fallback = null) {
@@ -2346,6 +2373,35 @@ function scheduleRefresh() {
   }, 55);
 }
 
+function registerPinInterfaceMode() {
+  if (STATE.pinInterfaceModeRegistered) return;
+  safe(() => InterfaceMode.addHandler(PIN_INTERFACE_MODE, new PinCenterInterfaceMode()));
+  STATE.pinInterfaceModeRegistered = true;
+}
+
+function isInPinInterfaceMode() {
+  return safe(() => InterfaceMode.getCurrent?.() === PIN_INTERFACE_MODE, false);
+}
+
+function enterPinInterfaceMode() {
+  registerPinInterfaceMode();
+  safe(() => {
+    if (InterfaceMode.getCurrent?.() !== PIN_INTERFACE_MODE) InterfaceMode.switchTo(PIN_INTERFACE_MODE);
+  });
+}
+
+function exitPinInterfaceMode() {
+  safe(() => {
+    if (InterfaceMode.getCurrent?.() === PIN_INTERFACE_MODE) InterfaceMode.switchToDefault();
+  });
+}
+
+function onInterfaceModeChanged() {
+  if (!STATE.enabled) return;
+  // If something kicked us out of the pin mode while the planner was on, keep state in sync.
+  if (!isInPinInterfaceMode()) setEnabled(false);
+}
+
 function setEnabled(enabled) {
   log("toggle", { enabled, build: BUILD_VERSION });
   invalidateAnalysisCache();
@@ -2362,10 +2418,12 @@ function setEnabled(enabled) {
   renderList(null, []);
   updatePlaceButtonState();
   if (!enabled) {
+    exitPinInterfaceMode();
     renderStatus("Map Tack Planner disabled. Press Ctrl+T or the top-bar MT button to enable.");
     return;
   }
-  renderStatus("Hover the intended center tile, then click Pin Selected Center.");
+  enterPinInterfaceMode();
+  renderStatus("Left-click the intended city-center tile to pin it.");
 }
 
 function pinCenter(coords) {
@@ -2720,6 +2778,7 @@ function initialize() {
 
   createUI();
   safe(() => ensureOverlay());
+  registerPinInterfaceMode();
 
   addWorldInputListeners(window);
   addWorldInputListeners(document);
@@ -2727,6 +2786,7 @@ function initialize() {
   window.addEventListener("engine-input", onInputEvent);
   document.addEventListener("engine-input", onInputEvent);
   window.addEventListener(HOTKEY_EVENT, onHotkeyEvent);
+  window.addEventListener(InterfaceModeChangedEventName, onInterfaceModeChanged);
 
   safe(() => engine?.on("UnitSelectionChanged", onUnitSelectionChanged));
   safe(() => engine?.on("BeforeUnload", shutdown));
@@ -2745,8 +2805,10 @@ function shutdown() {
   window.removeEventListener("engine-input", onInputEvent);
   document.removeEventListener("engine-input", onInputEvent);
   window.removeEventListener(HOTKEY_EVENT, onHotkeyEvent);
+  window.removeEventListener(InterfaceModeChangedEventName, onInterfaceModeChanged);
   window.removeEventListener("beforeunload", shutdown);
 
+  exitPinInterfaceMode();
   safe(() => engine?.off("UnitSelectionChanged", onUnitSelectionChanged));
   safe(() => engine?.off("BeforeUnload", shutdown));
   clearOverlay();
