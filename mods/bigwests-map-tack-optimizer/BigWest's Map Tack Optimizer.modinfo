@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Mod id="bigwests-map-tack-optimizer" version="22" xmlns="ModInfo">
+<Mod id="bigwests-map-tack-optimizer" version="23" xmlns="ModInfo">
   <Properties>
     <Name>BigWest's Map Tack Optimizer</Name>
     <Description>Shows a city radius preview and places Detailed Map Tacks recommendations from the hovered city center.</Description>
     <Authors>BigWest</Authors>
     <Package>Mod</Package>
     <AffectsSavedGames>0</AffectsSavedGames>
-    <Version>1.2.26-worldinput-focus</Version>
+    <Version>1.2.27-engine-click-pin</Version>
     <LastUpdated>2026-06-04</LastUpdated>
   </Properties>
   <Dependencies>

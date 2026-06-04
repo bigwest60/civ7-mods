@@ -7,11 +7,12 @@ import { ConstructibleClassType, ExcludedItems, QuarterType } from "fs://game/de
 import TraitModifier from "fs://game/detailed-map-tacks/ui/map-tack-core/modifier/dmt-trait-modifier.js";
 import WorldInput from "/base-standard/ui/world-input/world-input.js";
 import { PlotCursor } from "/core/ui/input/plot-cursor.js";
+import Cursor from "/core/ui/input/cursor.js";
 import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.26-worldinput-focus";
+const BUILD_VERSION = "1.2.27-engine-click-pin";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -172,6 +173,27 @@ function normalizeMapPlotCoords(value) {
   }, -1);
   if (!Number.isFinite(index) || index < 0) return location;
   return normalizePlotCoords(safe(() => GameplayMap.getLocationFromIndex(index), null)) || location;
+}
+
+function isValidPlot(location) {
+  if (!location || !Number.isFinite(location.x) || !Number.isFinite(location.y)) return false;
+  return safe(() => {
+    if (typeof GameplayMap === "undefined") return true;
+    if (GameplayMap.isValidLocation) return GameplayMap.isValidLocation(location);
+    const width = GameplayMap.getGridWidth?.();
+    const height = GameplayMap.getGridHeight?.();
+    if (Number.isFinite(width) && Number.isFinite(height)) {
+      return location.x >= 0 && location.y >= 0 && location.x < width && location.y < height;
+    }
+    return true;
+  }, false);
+}
+
+// The engine's PlotCursor holds the authoritative hovered plot (same coord used for unit
+// selection); prefer it over DOM-pointer math, which can yield off-map screen pixels.
+function getEngineHoverPlot() {
+  const coords = safe(() => normalizePlotCoords(PlotCursor?.plotCursorCoords), null);
+  return isValidPlot(coords) ? coords : null;
 }
 
 function plotKey(location) {
@@ -2416,13 +2438,17 @@ function setEnabled(enabled) {
 }
 
 function pinCenter(coords) {
-  if (!coords) return;
+  const normalized = normalizePlotCoords(coords);
+  if (!isValidPlot(normalized)) {
+    renderStatus("That tile is off the map. Hover a valid map tile, then pin.");
+    return;
+  }
   const previousKey = STATE.pinnedCoords ? plotKey(STATE.pinnedCoords) : "";
-  const nextKey = plotKey(coords);
+  const nextKey = plotKey(normalized);
   if (previousKey === nextKey && STATE.selected.length) return;
-  log("pin center", { coords, build: BUILD_VERSION });
+  log("pin center", { coords: normalized, build: BUILD_VERSION });
   invalidateAnalysisCache();
-  STATE.pinnedCoords = coords;
+  STATE.pinnedCoords = normalized;
   updatePlaceButtonState();
   refreshNow(true);
 }
@@ -2444,7 +2470,11 @@ function onUnitSelectionChanged(data = null) {
 }
 
 function getPinSourceCoords(event = null) {
-  if (event && isPlannerUiTarget(event.target)) return STATE.lastCoords || STATE.selectedUnitCoords || null;
+  // Clicking a panel button: use the engine's hovered plot first (authoritative + valid),
+  // then fall back to the last tracked map/unit coords.
+  if (event && isPlannerUiTarget(event.target)) {
+    return getEngineHoverPlot() || STATE.lastCoords || STATE.selectedUnitCoords || null;
+  }
 
   const fromDetail = getPlotFromEventDetail(event);
   if (fromDetail) return fromDetail;
@@ -2452,7 +2482,7 @@ function getPinSourceCoords(event = null) {
   const pointerPlot = getPointerPlot(event);
   if (pointerPlot) return pointerPlot;
 
-  return STATE.lastCoords || STATE.selectedUnitCoords || null;
+  return getEngineHoverPlot() || STATE.lastCoords || STATE.selectedUnitCoords || null;
 }
 
 
@@ -2473,7 +2503,7 @@ function onWorldPointerMove(event) {
   const now = Date.now();
   if (now - STATE.lastMapPointerAt < 45) return;
   STATE.lastMapPointerAt = now;
-  const coords = getPinSourceCoords(event);
+  const coords = getEngineHoverPlot();
   if (!coords) return;
   STATE.lastCoords = coords;
   if (!STATE.pinnedCoords) renderStatus("Hover center " + formatLocation(coords) + " | click Pin Selected Center.");
@@ -2541,9 +2571,26 @@ function toggleFromInput(event) {
   safe(() => event?.stopPropagation?.());
 }
 
+const PIN_CLICK_ACTIONS = new Set(["mousebutton-left", "accept", "touch-tap"]);
+
 function onInputEvent(event) {
   const detail = event?.detail;
-  if (getInputActionName(detail) === INPUT_TOGGLE && isInputFinish(detail?.status)) toggleFromInput(event);
+  const action = getInputActionName(detail);
+  if (action === INPUT_TOGGLE && isInputFinish(detail?.status)) {
+    toggleFromInput(event);
+    return;
+  }
+  // Pin directly off the engine input so a map click works regardless of DOM events or the
+  // world-focus guard in WorldInput.trySelectPlot. Skip clicks that land on our panel/other UI.
+  if (!STATE.enabled) return;
+  if (!PIN_CLICK_ACTIONS.has(action) || !isInputFinish(detail?.status)) return;
+  if (safe(() => Cursor?.isOnUI, false)) return;
+  const now = Date.now();
+  if (now - STATE.lastPinAt < 140) return;
+  const coords = getEngineHoverPlot();
+  if (!coords) return;
+  STATE.lastPinAt = now;
+  safe(() => pinCenter(coords));
 }
 
 function onHotkeyEvent(event) {
@@ -2594,16 +2641,16 @@ function onPlotCursorCoordsUpdated(event) {
   const now = Date.now();
   if (now - STATE.lastCoordsAt < 60) return;
   STATE.lastCoordsAt = now;
-  const coords = getPlotFromEventDetail(event);
-  if (!coords) return;
+  const coords = getEngineHoverPlot() || getPlotFromEventDetail(event);
+  if (!isValidPlot(coords)) return;
   STATE.lastCoords = coords;
   if (STATE.enabled && !STATE.pinnedCoords) renderStatus("Hover center " + formatLocation(coords) + " | click Pin Selected Center.");
   // Avoid live hover optimization; full planning runs only when a center is pinned.
 }
 
 function onCursorUpdated(event) {
-  const coords = getPlotFromEventDetail(event);
-  if (!coords) return;
+  const coords = getEngineHoverPlot() || getPlotFromEventDetail(event);
+  if (!isValidPlot(coords)) return;
   STATE.lastCoords = coords;
   if (STATE.enabled && !STATE.pinnedCoords) renderStatus("Hover center " + formatLocation(coords) + " | click Pin Selected Center.");
   // Avoid live hover optimization; full planning runs only when a center is pinned.
