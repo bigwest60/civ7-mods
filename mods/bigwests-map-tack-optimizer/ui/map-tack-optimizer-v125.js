@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.49-building-diag-cleanup";
+const BUILD_VERSION = "1.2.50-keep-single-options";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -25,7 +25,7 @@ const MAX_TACKS_PER_PLOT = 2;
 const PREVIEW_LIMIT = 99;
 const CITY_CENTER_TACK_TYPE = "BUILDING_CITY_HALL";
 const MAX_CITY_SEARCH_CANDIDATES_PER_TILE = 128;
-const MAX_CITY_SEARCH_OPTIONS_PER_TILE = 36;
+const MAX_CITY_SEARCH_OPTIONS_PER_TILE = 64;
 const MAX_CITY_SEARCH_STATES = 250000;
 const MAX_CLASS_SEARCH_CANDIDATES_PER_TILE = 24;
 
@@ -1563,6 +1563,20 @@ function getCandidateSearchPool(candidates) {
   return [...pool.values()].sort(compareCandidatesByYield);
 }
 
+// Always keep every single-building option so the global search can place ANY city-unique
+// building on its best-adjacency tile. Without this, the per-tile option cap (filled by
+// high-scoring pairs) drops the single-tack options for lower-scoring-but-useful buildings
+// (Library/Market/Academy), so once stronger buildings are used elsewhere those tiles have
+// no fallback and the buildings are never placed. The strongest quarter (pair) options are
+// then kept on top up to the cap.
+function finalizeSearchOptions(optionsByKey) {
+  const all = [...optionsByKey.values()].sort(compareCandidateSetOptions);
+  const singles = all.filter((option) => option.candidates.length <= 1);
+  const pairs = all.filter((option) => option.candidates.length > 1);
+  const pairBudget = Math.max(0, MAX_CITY_SEARCH_OPTIONS_PER_TILE - singles.length);
+  return singles.concat(pairs.slice(0, pairBudget));
+}
+
 function getTopCandidateSetOptions(location, candidates) {
   const sorted = getCandidateSearchPool(candidates);
   const optionsByKey = new Map();
@@ -1582,9 +1596,7 @@ function getTopCandidateSetOptions(location, candidates) {
     }
   }
 
-  return [...optionsByKey.values()]
-    .sort(compareCandidateSetOptions)
-    .slice(0, MAX_CITY_SEARCH_OPTIONS_PER_TILE);
+  return finalizeSearchOptions(optionsByKey);
 }
 
 function isCandidateSetValidInPlanContext(center, contextGroups, location, candidates) {
@@ -1635,9 +1647,7 @@ function getTopCandidateSetOptionsInPlanContext(center, contextGroups, location,
     }
   }
 
-  return [...optionsByKey.values()]
-    .sort(compareCandidateSetOptions)
-    .slice(0, MAX_CITY_SEARCH_OPTIONS_PER_TILE);
+  return finalizeSearchOptions(optionsByKey);
 }
 
 function compareSelectedPlans(a, b) {
