@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.52-citycenter-sweep-by-key";
+const BUILD_VERSION = "1.2.53-urban-quarters";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -28,6 +28,15 @@ const MAX_CITY_SEARCH_CANDIDATES_PER_TILE = 128;
 const MAX_CITY_SEARCH_OPTIONS_PER_TILE = 64;
 const MAX_CITY_SEARCH_STATES = 250000;
 const MAX_CLASS_SEARCH_CANDIDATES_PER_TILE = 24;
+
+// Urban-district (quarter) shaping. Each urban tile forgoes the rural improvement it could
+// otherwise hold, so it carries a flat opportunity cost; pairing two buildings into a quarter
+// pays that cost once instead of twice, which drives the search to build a few strong quarters
+// rather than sprawling single buildings across many tiles. Forming a quarter adds a bonus,
+// and completing a (civ) unique quarter adds a much larger one.
+const URBAN_TILE_COST = 5;
+const QUARTER_FORMATION_BONUS = 2;
+const UNIQUE_QUARTER_FORMATION_BONUS = 12;
 
 const RADIUS_FILL = { x: 0.08, y: 0.44, z: 0.72, w: 0.18 };
 const CENTER_FILL = { x: 0.95, y: 0.78, z: 0.2, w: 0.68 };
@@ -1410,6 +1419,25 @@ function candidateSetTieBreakScore(candidates) {
   return candidates.reduce((sum, candidate) => sum + candidate.tieBreakScore, 0);
 }
 
+// Per-tile adjustment that shapes the plan into urban quarters (see URBAN_TILE_COST). Returns
+// the quarter-formation bonus (large for a unique quarter) minus the flat opportunity cost of
+// urbanizing the tile. Rural/empty tiles (no building or wonder) carry no cost. Summed across
+// the whole plan this makes two-building quarters strictly better than the same two buildings
+// spread onto two separate tiles, so the search consolidates instead of sprawling.
+function getUrbanTileAdjustment(candidates) {
+  if (!candidates.some((candidate) => isSinglePlacementSpecificTack(candidate))) return 0;
+  const quarterType = getPlannedQuarterType(candidates.map((candidate) => candidate.tackType));
+  let bonus = 0;
+  if (quarterType != null && quarterType !== QuarterType.NO_QUARTER) {
+    bonus = quarterType === QuarterType.NORMAL_QUARTER ? QUARTER_FORMATION_BONUS : UNIQUE_QUARTER_FORMATION_BONUS;
+  }
+  return bonus - URBAN_TILE_COST;
+}
+
+function getFullPlanUrbanAdjustment(selected) {
+  return groupSelectedByPlot(selected).reduce((sum, group) => sum + getUrbanTileAdjustment(group.items), 0);
+}
+
 function isBetterCandidateSet(candidates, best) {
   if (!best.length) return candidates.length > 0;
   const score = candidateSetScore(candidates);
@@ -1507,7 +1535,7 @@ function makeCandidateSetOption(location, candidates) {
   const scoredCandidates = scoreCandidateSetCandidatesInTemporaryContext(location, candidates);
   return {
     candidates: scoredCandidates,
-    score: candidateSetScore(scoredCandidates),
+    score: candidateSetScore(scoredCandidates) + getUrbanTileAdjustment(scoredCandidates),
     tieBreakScore: candidateSetTieBreakScore(scoredCandidates),
     cityUniqueTypes: getCandidateSetCityUniqueTypes(scoredCandidates),
     key: getCandidateSetKey(scoredCandidates)
@@ -1574,7 +1602,10 @@ function finalizeSearchOptions(optionsByKey) {
   const singles = all.filter((option) => option.candidates.length <= 1);
   const pairs = all.filter((option) => option.candidates.length > 1);
   const pairBudget = Math.max(0, MAX_CITY_SEARCH_OPTIONS_PER_TILE - singles.length);
-  return singles.concat(pairs.slice(0, pairBudget));
+  // Re-sort best-first so options[0] is the true maximum (the branch-and-bound upper bound
+  // relies on it). Keeping every single but appending only the top pairs would otherwise leave
+  // a low-scoring single in front and make the upper bound underestimate, over-pruning.
+  return singles.concat(pairs.slice(0, pairBudget)).sort(compareCandidateSetOptions);
 }
 
 function getTopCandidateSetOptions(location, candidates) {
@@ -1621,7 +1652,7 @@ function makeCandidateSetOptionInPlanContext(center, contextGroups, location, ca
   const scoredCandidates = scoreCandidateSetCandidatesInFullPlanContext(center, contextGroups, location, candidates);
   return {
     candidates: scoredCandidates,
-    score: candidateSetScore(scoredCandidates),
+    score: candidateSetScore(scoredCandidates) + getUrbanTileAdjustment(scoredCandidates),
     tieBreakScore: candidateSetTieBreakScore(scoredCandidates),
     cityUniqueTypes: getCandidateSetCityUniqueTypes(scoredCandidates),
     key: getCandidateSetKey(scoredCandidates)
@@ -1667,7 +1698,10 @@ function selectBestCityTacks(plotEntries, optionGetter = getTopCandidateSetOptio
 
   const upperBounds = new Array(searchEntries.length + 1).fill(0);
   for (let i = searchEntries.length - 1; i >= 0; i--) {
-    upperBounds[i] = upperBounds[i + 1] + searchEntries[i].options[0].score;
+    // Each tile can always be left empty (the search adds a score-0 option), so its best
+    // possible contribution is never below 0 even when every building option is now net
+    // negative after the urban-tile cost. Clamp so the bound stays a valid over-estimate.
+    upperBounds[i] = upperBounds[i + 1] + Math.max(0, searchEntries[i].options[0].score);
   }
 
   let best = { items: [], score: 0, tieBreakScore: 0, count: 0 };
@@ -2358,7 +2392,7 @@ function getPositiveYieldTackCount(selected) {
 function makeFullPlanCandidate(selected) {
   return {
     selected,
-    score: candidateSetScore(selected),
+    score: candidateSetScore(selected) + getFullPlanUrbanAdjustment(selected),
     tieBreakScore: candidateSetTieBreakScore(selected),
     count: selected.length,
     positiveCount: getPositiveYieldTackCount(selected)
@@ -2483,7 +2517,7 @@ function getShownAnalysisForCenter(center) {
   return getAnalysisForCenter(center);
 }
 
-const DIAG = { defs: 0, defsBldg: 0, defsWonder: 0, defsImp: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0, fillEmpty: 0, fillWithImpCand: 0, fillValid: 0, fillBestScore: 0, fillPlaced: 0, watch: "", topUnsel: "" };
+const DIAG = { defs: 0, defsBldg: 0, defsWonder: 0, defsImp: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0, fillEmpty: 0, fillWithImpCand: 0, fillValid: 0, fillBestScore: 0, fillPlaced: 0, watch: "", topUnsel: "", quarters: "" };
 
 function analyzeCity(center) {
   const tackDefs = safe(() => getSpecificTackEntries(), []);
@@ -2549,6 +2583,21 @@ function analyzeCity(center) {
     .map(([t, s]) => t.replace(/^(BUILDING|IMPROVEMENT|WONDER)_/, "").slice(0, 6) + s.toFixed(0))
     .join(",");
 
+  let quarterTiles = 0;
+  let uniqueQuarters = 0;
+  let singleBuildingTiles = 0;
+  for (const group of groupSelectedByPlot(selected)) {
+    const buildingCount = group.items.filter((i) => i.classType === ConstructibleClassType.BUILDING).length;
+    if (buildingCount >= 2) {
+      quarterTiles += 1;
+      const qt = getPlannedQuarterType(group.items.map((i) => i.tackType));
+      if (qt != null && qt !== QuarterType.NO_QUARTER && qt !== QuarterType.NORMAL_QUARTER) uniqueQuarters += 1;
+    } else if (buildingCount === 1) {
+      singleBuildingTiles += 1;
+    }
+  }
+  DIAG.quarters = "q" + quarterTiles + " uq" + uniqueQuarters + " solo" + singleBuildingTiles;
+
   return { radiusPlotIndexes, candidates, selected };
 }
 
@@ -2605,7 +2654,7 @@ function refreshNow(immediate = false) {
   const adjTotal = analysis.selected.reduce((sum, s) => sum + safe(() => getStaticAdjacencyPotentialScore(s.location, s.tackType).score, 0), 0);
   const palaceCount = analysis.selected.filter((s) => s.tackType === "BUILDING_PALACE").length;
   const fillText = " | fill e" + DIAG.fillEmpty + " ic" + DIAG.fillWithImpCand + " v" + DIAG.fillValid + " bs" + DIAG.fillBestScore.toFixed(1) + " p" + DIAG.fillPlaced;
-  const watchText = " | " + DIAG.watch + " | top " + DIAG.topUnsel;
+  const watchText = " | " + DIAG.quarters + " | " + DIAG.watch + " | top " + DIAG.topUnsel;
   renderStatus("sel B" + selB + " W" + selW + " I" + selI + " pal" + palaceCount + " | tiles " + plannedTileCount + "/" + candidateTileCount + " | adj " + adjTotal.toFixed(1) + " | score " + planScore.toFixed(1) + fillText + watchText + candidateText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
