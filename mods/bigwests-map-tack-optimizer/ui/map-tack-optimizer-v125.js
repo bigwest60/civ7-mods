@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.47-fill-diag";
+const BUILD_VERSION = "1.2.48-fill-and-palace-fix";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -1139,10 +1139,11 @@ function planCityCenterTacks(center) {
   }
   if (!chosen.length) return [];
   const scored = scoreCandidateSetCandidatesInTemporaryContext(center, chosen, false);
-  // Keep the Palace (the capital marker the user wants on center) unconditionally, but
-  // only keep additional city-center buildings if they actually contribute yield.
+  // The center tile already IS the city center; plan exactly one capital marker (the
+  // Palace) there. A second city-center building rendered as another palace icon, which
+  // the user does not want, so keep only the Palace.
   return scored
-    .filter((c) => c.tackType === "BUILDING_PALACE" || (c.score || 0) > 0)
+    .filter((c) => c.tackType === "BUILDING_PALACE")
     .map((c) => ({ ...c, index: centerIndex, location: center, key: plotKey(center), distance: 0 }));
 }
 
@@ -2373,7 +2374,15 @@ function scoreImprovementForFill(center, contextGroups, location, candidate) {
   const scored = scoreCandidateSetCandidatesInFullPlanContext(center, contextGroups, location, [candidate])[0];
   const dmtScore = scored ? Number(scored.baseScore || 0) : 0;
   const tileScore = getTileIntrinsicYieldScore(location).score;
-  return Math.max(dmtScore, tileScore);
+  // GameplayMap.getYields is unreliable at Turn 1 (returns ~0), so back the fill score
+  // with signals that always work: the improvement's own constructible yields, its full
+  // adjacency potential, and a resource bonus. Guarantee a small positive floor so a
+  // valid rural improvement is never skipped, leaving the tile blank.
+  const constructibleScore = scoreYieldDetails(safe(() => MapTackUtils.getConstructibleYieldChanges(candidate.tackType), []), {}, {}).score;
+  const adjacencyScore = getStaticAdjacencyPotentialScore(location, candidate.tackType).score;
+  const resourceBonus = hasResource(location) ? 6 : 0;
+  const realSignals = Math.max(dmtScore, tileScore) + constructibleScore + adjacencyScore + resourceBonus;
+  return 1 + realSignals;
 }
 
 // After the urban core (buildings/wonders) is optimized, rural tiles are typically
@@ -2484,7 +2493,10 @@ function analyzeCity(center) {
 
   selected = improveSelectedByFullPlanYield(center, scoredPlotEntries, selected);
   selected = fillEmptyRuralTilesWithImprovements(center, scoredPlotEntries, selected);
-  selected = safe(() => planCityCenterTacks(center), []).concat(selected);
+  // The Palace belongs only on the center tile. Strip any stray palace the radius search
+  // produced, then prepend the dedicated center plan.
+  const centerTacks = safe(() => planCityCenterTacks(center), []);
+  selected = centerTacks.concat(selected.filter((s) => s.tackType !== "BUILDING_PALACE"));
 
   const candidates = scoredPlotEntries.flatMap((entry) => entry.candidates);
   return { radiusPlotIndexes, candidates, selected };
