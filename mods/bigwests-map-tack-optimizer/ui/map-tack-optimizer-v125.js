@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.31-max-yield-optimize";
+const BUILD_VERSION = "1.2.32-district-buildings";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -855,7 +855,7 @@ function isSpecificTackDefAvailable(itemDef, excluded, currentAge) {
   if (!itemDef?.ConstructibleType || excluded.has(itemDef.ConstructibleType)) return false;
   if (![ConstructibleClassType.BUILDING, ConstructibleClassType.WONDER, ConstructibleClassType.IMPROVEMENT].includes(itemDef.ConstructibleClass)) return false;
   if (!isDmtChooserVisibleSpecificTack(itemDef)) return false;
-  if (itemDef.ExistingDistrictOnly || itemDef.Discovery || itemDef.Archaeology) return false;
+  if (itemDef.Discovery || itemDef.Archaeology) return false;
   if (!isDmtChooserVisibleForAge(itemDef, currentAge)) return false;
   if (!isCityStateUniqueImprovementAvailable(itemDef.ConstructibleType)) return false;
   return true;
@@ -1096,11 +1096,27 @@ function getYieldDetailsInIsolation(location, tackType) {
 function evaluateTackForPlot(location, center, plotIndex, entry, fallbackYields, existingTacks) {
   const alreadyExists = existingTacks.some((tack) => tack?.type === entry.tackType);
   const validStatus = validateTackInIsolation(location, entry.tackType, [entry.tackType]);
-  if (!validStatus || validStatus.preventPlacement) return null;
-  const yieldDetails = getYieldDetailsInIsolation(location, entry.tackType);
-  const yieldScore = scoreYieldDetails(yieldDetails, fallbackYields, entry);
-  const baseYieldFallback = yieldScore.score === 0 ? getBaseYieldFallbackScore(entry.tackType, entry.yieldType) : { score: 0, matchingAmount: 0, totals: {} };
-  const resourceAdjacencyScore = getResourceAdjacencyFallbackScore(location, entry.tackType, yieldDetails);
+  const isolationValid = validStatus && !validStatus.preventPlacement;
+  // Buildings like libraries fail isolation validation because they need a district that
+  // doesn't exist yet — but this is a PLANNING tool. Keep them as provisional candidates
+  // with base-yield scores; the search phase's isCandidateSetValidInPlanContext will
+  // validate properly with the full plan loaded.
+  if (!isolationValid && !hasYieldPotential(entry)) return null;
+
+  let yieldDetails, yieldScore, baseYieldFallback, resourceAdjacencyScore;
+  if (isolationValid) {
+    yieldDetails = getYieldDetailsInIsolation(location, entry.tackType);
+    yieldScore = scoreYieldDetails(yieldDetails, fallbackYields, entry);
+    baseYieldFallback = yieldScore.score === 0 ? getBaseYieldFallbackScore(entry.tackType, entry.yieldType) : { score: 0, matchingAmount: 0, totals: {} };
+    resourceAdjacencyScore = getResourceAdjacencyFallbackScore(location, entry.tackType, yieldDetails);
+  } else {
+    // Provisional score from base yield data — no DMT context available yet
+    yieldDetails = {};
+    const fallback = getBaseYieldFallbackScore(entry.tackType, entry.yieldType);
+    yieldScore = { score: fallback.score, matchingAmount: fallback.matchingAmount };
+    baseYieldFallback = { score: 0, matchingAmount: 0, totals: {} };
+    resourceAdjacencyScore = getResourceAdjacencyFallbackScore(location, entry.tackType, yieldDetails);
+  }
   const totalYieldScore = yieldScore.score + baseYieldFallback.score + resourceAdjacencyScore.score;
   if (totalYieldScore <= 0 && !hasYieldPotential(entry)) return null;
 
@@ -1126,6 +1142,7 @@ function evaluateTackForPlot(location, center, plotIndex, entry, fallbackYields,
     yieldType: entry.yieldType,
     useFallbackYield: entry.useFallbackYield,
     validStatus,
+    contextValid: !isolationValid,
     yieldDetails
   };
 }
