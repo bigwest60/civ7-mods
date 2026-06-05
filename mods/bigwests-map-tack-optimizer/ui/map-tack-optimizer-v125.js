@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.43-fill-rural-improvements";
+const BUILD_VERSION = "1.2.44-keep-improvement-candidates";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -1182,7 +1182,10 @@ function evaluateTackForPlot(location, center, plotIndex, entry, fallbackYields,
   // yields in plan context (adjacent quarters, resources, terrain). Isolation evaluation
   // underestimates them. Give them a minimal entry score so they reach the search phase
   // where isCandidateSetValidInPlanContext validates and re-scores properly.
-  if (totalYieldScore <= 0 && !hasYieldPotential(entry)) return null;
+  // Isolation-valid improvements also stay alive even at zero DMT score: their real value
+  // is the worked-tile yield, applied later by fillEmptyRuralTilesWithImprovements.
+  const isImprovement = entry.classType === ConstructibleClassType.IMPROVEMENT;
+  if (totalYieldScore <= 0 && !hasYieldPotential(entry) && !(isImprovement && isolationValid)) return null;
   const guaranteedScore = totalYieldScore > 0 ? totalYieldScore : 0.01 + getConstructibleAdjacencyIds(entry.tackType).length * 0.1;
 
   const distance = getPlotDistance(center, location);
@@ -1342,8 +1345,12 @@ function isCandidateSetOptionWorthKeeping(option) {
 }
 
 function getCandidateSearchPool(candidates) {
+  // Improvements are excluded from the main branch-and-bound search: they score ~0 in
+  // DMT's isolation/context model and would only add O(n^2) option-generation cost while
+  // never winning a tile. They are placed afterward by fillEmptyRuralTilesWithImprovements,
+  // valued by worked-tile yield.
   const sortedCandidates = candidates
-    .filter((candidate) => !candidate.isGeneric)
+    .filter((candidate) => !candidate.isGeneric && candidate.classType !== ConstructibleClassType.IMPROVEMENT)
     .sort(compareCandidatesByYield);
   const pool = new Map();
   const addCandidate = (candidate) => {
@@ -1351,7 +1358,7 @@ function getCandidateSearchPool(candidates) {
   };
 
   for (const candidate of sortedCandidates.slice(0, MAX_CITY_SEARCH_CANDIDATES_PER_TILE)) addCandidate(candidate);
-  for (const classType of [ConstructibleClassType.BUILDING, ConstructibleClassType.WONDER, ConstructibleClassType.IMPROVEMENT]) {
+  for (const classType of [ConstructibleClassType.BUILDING, ConstructibleClassType.WONDER]) {
     for (const candidate of sortedCandidates
       .filter((item) => item.classType === classType)
       .slice(0, MAX_CLASS_SEARCH_CANDIDATES_PER_TILE)) {
