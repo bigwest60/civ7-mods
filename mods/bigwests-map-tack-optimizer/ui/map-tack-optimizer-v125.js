@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.32-district-buildings";
+const BUILD_VERSION = "1.2.33-yield-potential-candidates";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -1118,7 +1118,12 @@ function evaluateTackForPlot(location, center, plotIndex, entry, fallbackYields,
     resourceAdjacencyScore = getResourceAdjacencyFallbackScore(location, entry.tackType, yieldDetails);
   }
   const totalYieldScore = yieldScore.score + baseYieldFallback.score + resourceAdjacencyScore.score;
+  // Never discard candidates with yield potential — many Civ VII buildings only produce
+  // yields in plan context (adjacent quarters, resources, terrain). Isolation evaluation
+  // underestimates them. Give them a minimal entry score so they reach the search phase
+  // where isCandidateSetValidInPlanContext validates and re-scores properly.
   if (totalYieldScore <= 0 && !hasYieldPotential(entry)) return null;
+  const guaranteedScore = totalYieldScore > 0 ? totalYieldScore : 0.01 + getConstructibleAdjacencyIds(entry.tackType).length * 0.1;
 
   const distance = getPlotDistance(center, location);
   const centerFavor = Math.max(0, CITY_RADIUS - distance) * 0.18;
@@ -1129,7 +1134,7 @@ function evaluateTackForPlot(location, center, plotIndex, entry, fallbackYields,
     location,
     key: plotKey(location),
     distance,
-    score: totalYieldScore,
+    score: guaranteedScore,
     baseScore: totalYieldScore,
     tieBreakScore: centerFavor + specificityBonus + classBonus,
     matchingYieldAmount: yieldScore.matchingAmount + baseYieldFallback.matchingAmount + resourceAdjacencyScore.matchingAmount,
@@ -1269,6 +1274,7 @@ function compareCandidateSetOptions(a, b) {
 function isCandidateSetOptionWorthKeeping(option) {
   if (!option) return false;
   if (option.score > 0) return true;
+  if (option.candidates.some((candidate) => candidate.contextValid)) return true;
   return option.candidates.some((candidate) => (candidate.outgoingWonderScore || 0) > 0 || (candidate.plannedDistrictScore || 0) > 0);
 }
 
@@ -1290,6 +1296,10 @@ function getCandidateSearchPool(candidates) {
     }
   }
   for (const candidate of sortedCandidates.filter((item) => (item.outgoingWonderScore || 0) > 0 || (item.plannedDistrictScore || 0) > 0)) {
+    addCandidate(candidate);
+  }
+  // Always include context-dependent candidates — they may score well once the plan forms
+  for (const candidate of sortedCandidates.filter((item) => item.contextValid)) {
     addCandidate(candidate);
   }
 
@@ -1323,6 +1333,11 @@ function getTopCandidateSetOptions(location, candidates) {
 function isCandidateSetValidInPlanContext(center, contextGroups, location, candidates) {
   const key = plotKey(location);
   const contextWithoutCurrent = contextGroups.filter((group) => plotKey(group.location) !== key);
+  // If all candidates are contextValid (failed isolation validation but have yield potential),
+  // skip validation here — they'll be validated properly in improveSelectedByFullPlanYield
+  // once a plan forms. Without this, district-dependent buildings can never enter the search
+  // because the first pass has empty context.
+  if (contextWithoutCurrent.length === 0 && candidates.every((c) => c.contextValid)) return true;
   return withTemporaryDmtTackPlan(center, contextWithoutCurrent, () => isCandidateSetValid(location, candidates));
 }
 
