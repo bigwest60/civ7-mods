@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.30-define-context-key";
+const BUILD_VERSION = "1.2.31-max-yield-optimize";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -24,10 +24,10 @@ const CITY_RADIUS = 3;
 const MAX_TACKS_PER_PLOT = 2;
 const PREVIEW_LIMIT = 99;
 const CITY_CENTER_TACK_TYPE = "BUILDING_CITY_HALL";
-const MAX_CITY_SEARCH_CANDIDATES_PER_TILE = 36;
-const MAX_CITY_SEARCH_OPTIONS_PER_TILE = 12;
-const MAX_CITY_SEARCH_STATES = 45000;
-const MAX_CLASS_SEARCH_CANDIDATES_PER_TILE = 8;
+const MAX_CITY_SEARCH_CANDIDATES_PER_TILE = 72;
+const MAX_CITY_SEARCH_OPTIONS_PER_TILE = 24;
+const MAX_CITY_SEARCH_STATES = 180000;
+const MAX_CLASS_SEARCH_CANDIDATES_PER_TILE = 16;
 
 const RADIUS_FILL = { x: 0.08, y: 0.44, z: 0.72, w: 0.18 };
 const CENTER_FILL = { x: 0.95, y: 0.78, z: 0.2, w: 0.68 };
@@ -40,13 +40,13 @@ const BORDER_STYLE = {
 };
 
 const YIELD_TACK_TYPES = [
-  { yieldType: "YIELD_FOOD", tackType: "DMT_BUILDING_FOOD", label: "Food", weight: 1.0 },
-  { yieldType: "YIELD_PRODUCTION", tackType: "DMT_BUILDING_PRODUCTION", label: "Production", weight: 1.0 },
+  { yieldType: "YIELD_FOOD", tackType: "DMT_BUILDING_FOOD", label: "Food", weight: 1.3 },
+  { yieldType: "YIELD_PRODUCTION", tackType: "DMT_BUILDING_PRODUCTION", label: "Production", weight: 1.3 },
   { yieldType: "YIELD_GOLD", tackType: "DMT_BUILDING_GOLD", label: "Gold", weight: 1.0 },
-  { yieldType: "YIELD_SCIENCE", tackType: "DMT_BUILDING_SCIENCE", label: "Science", weight: 1.0 },
-  { yieldType: "YIELD_CULTURE", tackType: "DMT_BUILDING_CULTURE", label: "Culture", weight: 1.0 },
-  { yieldType: "YIELD_HAPPINESS", tackType: "DMT_BUILDING_HAPPINESS", label: "Happiness", weight: 1.0 },
-  { yieldType: "YIELD_DIPLOMACY", tackType: "DMT_BUILDING_DIPLOMACY", label: "Influence", weight: 1.0 }
+  { yieldType: "YIELD_SCIENCE", tackType: "DMT_BUILDING_SCIENCE", label: "Science", weight: 1.1 },
+  { yieldType: "YIELD_CULTURE", tackType: "DMT_BUILDING_CULTURE", label: "Culture", weight: 1.1 },
+  { yieldType: "YIELD_HAPPINESS", tackType: "DMT_BUILDING_HAPPINESS", label: "Happiness", weight: 0.9 },
+  { yieldType: "YIELD_DIPLOMACY", tackType: "DMT_BUILDING_DIPLOMACY", label: "Influence", weight: 0.8 }
 ];
 
 const CLASS_PRIORITY = {
@@ -127,7 +127,7 @@ function setStorageItem(key, value) {
 
 const GAME_INFO_TABLE_ROWS_CACHE = new Map();
 const SPECIFIC_TACK_ENTRIES_CACHE = new Map();
-const MAX_SPECIFIC_TACK_ENTRIES = 96;
+const MAX_SPECIFIC_TACK_ENTRIES = 192;
 
 function getGameInfoTableRows(tableName) {
   if (GAME_INFO_TABLE_ROWS_CACHE.has(tableName)) return GAME_INFO_TABLE_ROWS_CACHE.get(tableName);
@@ -2056,7 +2056,7 @@ function improveSelectedByFullPlanYield(center, plotEntries, selected) {
   let bestSelected = rescoreSelectedInFullDmtPlan(center, selected);
   let best = makeFullPlanCandidate(bestSelected);
 
-  for (let pass = 0; pass < 1; pass++) {
+  for (let pass = 0; pass < 5; pass++) {
     let changed = false;
     for (const entry of plotEntries) {
       const key = plotKey(entry.location);
@@ -2111,26 +2111,13 @@ function getShownAnalysisForCenter(center) {
   return getAnalysisForCenter(center);
 }
 
-const ANALYZE_DIAG = { radius: 0, tackDefs: 0, skipped: 0, evaluated: 0, error: null };
-
 function analyzeCity(center) {
   const radiusPlotIndexes = getRadiusPlotIndexes(center);
-  ANALYZE_DIAG.radius = radiusPlotIndexes.length;
-  ANALYZE_DIAG.tackDefs = safe(() => getSpecificTackEntries().length, -1);
-  ANALYZE_DIAG.skipped = 0;
-  ANALYZE_DIAG.evaluated = 0;
-  ANALYZE_DIAG.error = null;
   const plotEntries = radiusPlotIndexes
     .map((plotIndex) => {
       const location = getPlotLocation(plotIndex);
       if (!location) return null;
-      let candidates = [];
-      try {
-        candidates = getPlotTackCandidates(location, center, plotIndex) || [];
-        ANALYZE_DIAG.evaluated += 1;
-      } catch (err) {
-        if (!ANALYZE_DIAG.error) ANALYZE_DIAG.error = (err?.message || String(err)) + " @ " + (String(err?.stack || "").split("\n")[1]?.trim() || "");
-      }
+      const candidates = getPlotTackCandidates(location, center, plotIndex) || [];
       return { location, candidates };
     })
     .filter(Boolean);
@@ -2152,6 +2139,8 @@ function analyzeCity(center) {
     }
     selected = rescoredSelected;
   }
+
+  selected = improveSelectedByFullPlanYield(center, scoredPlotEntries, selected);
 
   const candidates = scoredPlotEntries.flatMap((entry) => entry.candidates);
   return { radiusPlotIndexes, candidates, selected };
@@ -2197,13 +2186,6 @@ function refreshNow(immediate = false) {
   STATE.selected = analysis.selected;
 
   drawOverlay(center, analysis.radiusPlotIndexes, analysis.selected);
-  if (analysis.candidates.length === 0) {
-    const diag = "radius " + ANALYZE_DIAG.radius + " | tackDefs " + ANALYZE_DIAG.tackDefs + " | evaluated " + ANALYZE_DIAG.evaluated + (ANALYZE_DIAG.error ? " | ERR: " + ANALYZE_DIAG.error.slice(0, 150) : " | no err");
-    renderStatus("No candidates @ " + formatLocation(center) + " | " + diag);
-    renderList(center, analysis.selected);
-    updatePlaceButtonState();
-    return;
-  }
   const pinText = STATE.pinnedCoords ? "Pinned center " : "Preview center ";
   const actionText = STATE.pinnedCoords ? " | Place updates radius to shown plan" : " | click map to pin";
   const plannedTileCount = groupSelectedByPlot(analysis.selected).length;
@@ -2211,8 +2193,7 @@ function refreshNow(immediate = false) {
   const positiveTacks = getPositiveYieldTackCount(analysis.selected);
   const candidateTileCount = new Set(analysis.candidates.map((candidate) => candidate.key)).size;
   const candidateText = analysis.selected.length ? "" : " | candidates " + analysis.candidates.length + " on " + candidateTileCount + " tiles";
-  const timingText = analyzeMs >= 400 ? "[" + analyzeMs + "ms] " : "";
-  renderStatus(timingText + pinText + formatLocation(center) + " | city radius 3 (7 wide) | best max-2 combos | " + positiveTacks + "/" + analysis.selected.length + " yield tacks on " + plannedTileCount + " tiles | net yield score " + planScore.toFixed(1) + candidateText + actionText);
+  renderStatus(pinText + formatLocation(center) + " | city radius 3 (7 wide) | best max-2 combos | " + positiveTacks + "/" + analysis.selected.length + " yield tacks on " + plannedTileCount + " tiles | net yield score " + planScore.toFixed(1) + candidateText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
 
