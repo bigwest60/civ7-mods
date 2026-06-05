@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.37-relax-filters";
+const BUILD_VERSION = "1.2.38-validate-trait-tacks";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -874,6 +874,20 @@ function getSpecificTackEntryPriority(entry) {
   return priority;
 }
 
+function isTraitLockedTackAvailable(itemDef) {
+  // A building/wonder/improvement with a TraitType that TraitModifier doesn't report
+  // as active might still be available to the current player (civ-specific replacements,
+  // age transitions, etc.). Validate on a sample tile to check.
+  if (!itemDef?.TraitType) return true; // no trait lock → always available
+  if (safe(() => TraitModifier.isTraitActive(itemDef.TraitType), false)) return true;
+  if (itemDef.TraitType === "TRAIT_LEADER_MINOR_CIV") return true;
+  // TraitModifier says it's not active, but the validator may disagree — check
+  // against a sample tile near 0,0. If DMT accepts it, the current player can build it.
+  const sampleX = 0, sampleY = 0;
+  const isValid = safe(() => MapTackValidator.isValid(sampleX, sampleY, itemDef.ConstructibleType, [itemDef.ConstructibleType]), null);
+  return Boolean(isValid && isValid.isValid && !isValid.preventPlacement);
+}
+
 function getSpecificTackEntries() {
   const cacheKey = getGameContextCacheKey();
   if (SPECIFIC_TACK_ENTRIES_CACHE.has(cacheKey)) return SPECIFIC_TACK_ENTRIES_CACHE.get(cacheKey);
@@ -883,23 +897,16 @@ function getSpecificTackEntries() {
   let ageFiltered = 0, excludedFiltered = 0, classFiltered = 0, yieldFiltered = 0;
   for (const itemDef of getGameInfoTableRows("Constructibles")) {
     if (!itemDef?.ConstructibleType) { classFiltered++; continue; }
-    // Skip city-center-only and archaeology items — never player-placeable
     if (itemDef.Discovery || itemDef.Archaeology) { classFiltered++; continue; }
-    // Skip explicitly excluded items (e.g. ExcludedItems list) but NOT trait-locked items.
-    // Trait-locked buildings/wonders may be valid for the current civ; DMT's per-tile
-    // MapTackValidator will reject ones the player truly can't build. Previously,
-    // getExcludedSpecificTacks() excluded ALL items whose TraitType wasn't active,
-    // which dropped 41 out of 105 constructibles — including many the current player
-    // could actually build (civ-specific replacements for generic buildings).
-    if (ExcludedItems?.length && (ExcludedItems || []).includes(itemDef.ConstructibleType)) { excludedFiltered++; continue; }
+    if (excluded.has(itemDef.ConstructibleType)) {
+      // The trait filter excluded this item. But it might be a civ-specific building
+      // that IS available to the current player — validate it on a sample tile.
+      if (!isTraitLockedTackAvailable(itemDef)) { excludedFiltered++; continue; }
+    }
     if (!isCityStateUniqueImprovementAvailable(itemDef.ConstructibleType)) { excludedFiltered++; continue; }
-    // Include all constructible classes — DMT supports placing them and the validator
-    // will reject invalid ones. Only skip truly unplaceable types.
-    const validClass = [ConstructibleClassType.BUILDING, ConstructibleClassType.WONDER, ConstructibleClassType.IMPROVEMENT].includes(itemDef.ConstructibleClass);
-    if (!validClass && !isDmtChooserVisibleSpecificTack(itemDef)) { classFiltered++; continue; }
-    // Include all ages — a planning tool should consider future-age buildings too.
-    // DMT's validator will reject age-inappropriate placements.
-    // if (!isDmtChooserVisibleForAge(itemDef, currentAge)) { ageFiltered++; continue; }
+    if (![ConstructibleClassType.BUILDING, ConstructibleClassType.WONDER, ConstructibleClassType.IMPROVEMENT].includes(itemDef.ConstructibleClass)) { classFiltered++; continue; }
+    if (!isDmtChooserVisibleSpecificTack(itemDef)) { classFiltered++; continue; }
+    if (!isDmtChooserVisibleForAge(itemDef, currentAge)) { ageFiltered++; continue; }
     const dominantYieldType = getConstructibleDominantYieldType(itemDef.ConstructibleType);
     const entry = {
       tackType: itemDef.ConstructibleType,
@@ -910,10 +917,6 @@ function getSpecificTackEntries() {
       weight: getYieldWeight(dominantYieldType),
       cost: Number(itemDef.Cost || 0)
     };
-    // Keep entries with yield potential OR adjacency potential OR that are
-    // buildings/wonders (whose yields are computed contextually by DMT).
-    // Many Civ VII buildings have no base yield rows but produce yields through
-    // adjacency and quarter bonuses that only DMT can compute.
     if (hasYieldPotential(entry) || entry.classType === ConstructibleClassType.BUILDING || entry.classType === ConstructibleClassType.WONDER) {
       entries.push(entry);
     } else {
