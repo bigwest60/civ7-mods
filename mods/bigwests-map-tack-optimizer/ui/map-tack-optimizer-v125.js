@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.50-keep-single-options";
+const BUILD_VERSION = "1.2.51-citycenter-pin-sweep";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -1895,6 +1895,25 @@ function removeCityCenterPlanningTack(location, triggerUi = true) {
   return removed.length;
 }
 
+// Scan the ENTIRE DMT store for leftover city-center (city-hall) tacks and remove them,
+// wherever they are. Older builds placed a city-center marker tack; after re-pinning a new
+// center those markers can sit on tiles outside the current radius, so a radius-only cleanup
+// misses them and they linger on the map. The center tile itself is the real city center, so
+// a city-hall map tack is never wanted anywhere.
+function removeAllCityCenterPlanningTacksFromStore(triggerUi = true) {
+  const cacheMap = MapTackStore?.cacheMap;
+  if (!cacheMap) return 0;
+  let removedTotal = 0;
+  for (const key of Object.keys(cacheMap)) {
+    const list = cacheMap[key];
+    if (!Array.isArray(list)) continue;
+    const marker = list.find((tack) => tack?.type === CITY_CENTER_TACK_TYPE && Number.isFinite(tack?.x) && Number.isFinite(tack?.y));
+    if (!marker) continue;
+    removedTotal += removeCityCenterPlanningTack({ x: marker.x, y: marker.y }, triggerUi);
+  }
+  return removedTotal;
+}
+
 function getValidStatusForNewTackSet(location, tackType, tackTypes) {
   return withTemporaryDmtTacks(location, [], () => safe(() => MapTackValidator.isValid(location.x, location.y, tackType, tackTypes), null));
 }
@@ -2650,10 +2669,10 @@ function placePlannedTacks(forceReplace = false) {
 
   STATE.suppressDmtRefresh = true;
   try {
-    // Remove any leftover city-center (city-hall) tacks across the whole radius, not just
-    // the center — older versions placed them and they otherwise linger on the map.
-    removeCityCenterPlanningTack(center, false);
-    for (const location of radiusLocations) removeCityCenterPlanningTack(location, false);
+    // Remove leftover city-center (city-hall) marker tacks anywhere in the store. Older
+    // builds planted a "City Center" pin (DMT generic BUILDING_CITY_HALL, city_centerpin.png)
+    // that lingers even on tiles outside the current radius after re-pinning a new center.
+    removeAllCityCenterPlanningTacksFromStore(false);
 
     for (const group of groups) {
       const mapTackList = group.items
@@ -2870,6 +2889,9 @@ function pinCenter(coords) {
   log("pin center", { coords: normalized, build: BUILD_VERSION });
   invalidateAnalysisCache();
   STATE.pinnedCoords = normalized;
+  // Clear any leftover "City Center" pin tacks (DMT generic BUILDING_CITY_HALL) from older
+  // builds so they do not linger on the map during preview.
+  safe(() => removeAllCityCenterPlanningTacksFromStore(true));
   updatePlaceButtonState();
   refreshNow(true);
 }
