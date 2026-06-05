@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.28-analyze-guard";
+const BUILD_VERSION = "1.2.29-candidate-diag";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -2107,13 +2107,26 @@ function getShownAnalysisForCenter(center) {
   return getAnalysisForCenter(center);
 }
 
+const ANALYZE_DIAG = { radius: 0, tackDefs: 0, skipped: 0, evaluated: 0, error: null };
+
 function analyzeCity(center) {
   const radiusPlotIndexes = getRadiusPlotIndexes(center);
+  ANALYZE_DIAG.radius = radiusPlotIndexes.length;
+  ANALYZE_DIAG.tackDefs = safe(() => getSpecificTackEntries().length, -1);
+  ANALYZE_DIAG.skipped = 0;
+  ANALYZE_DIAG.evaluated = 0;
+  ANALYZE_DIAG.error = null;
   const plotEntries = radiusPlotIndexes
     .map((plotIndex) => {
       const location = getPlotLocation(plotIndex);
       if (!location) return null;
-      const candidates = safe(() => getPlotTackCandidates(location, center, plotIndex), []) || [];
+      let candidates = [];
+      try {
+        candidates = getPlotTackCandidates(location, center, plotIndex) || [];
+        ANALYZE_DIAG.evaluated += 1;
+      } catch (err) {
+        if (!ANALYZE_DIAG.error) ANALYZE_DIAG.error = (err?.message || String(err)) + " @ " + (String(err?.stack || "").split("\n")[1]?.trim() || "");
+      }
       return { location, candidates };
     })
     .filter(Boolean);
@@ -2180,6 +2193,13 @@ function refreshNow(immediate = false) {
   STATE.selected = analysis.selected;
 
   drawOverlay(center, analysis.radiusPlotIndexes, analysis.selected);
+  if (analysis.candidates.length === 0) {
+    const diag = "radius " + ANALYZE_DIAG.radius + " | tackDefs " + ANALYZE_DIAG.tackDefs + " | evaluated " + ANALYZE_DIAG.evaluated + (ANALYZE_DIAG.error ? " | ERR: " + ANALYZE_DIAG.error.slice(0, 150) : " | no err");
+    renderStatus("No candidates @ " + formatLocation(center) + " | " + diag);
+    renderList(center, analysis.selected);
+    updatePlaceButtonState();
+    return;
+  }
   const pinText = STATE.pinnedCoords ? "Pinned center " : "Preview center ";
   const actionText = STATE.pinnedCoords ? " | Place updates radius to shown plan" : " | click map to pin";
   const plannedTileCount = groupSelectedByPlot(analysis.selected).length;
