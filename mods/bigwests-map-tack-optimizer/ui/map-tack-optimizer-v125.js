@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.54-cc-diag-resource-cost";
+const BUILD_VERSION = "1.2.55-cluster-near-center";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -36,6 +36,7 @@ const MAX_CLASS_SEARCH_CANDIDATES_PER_TILE = 24;
 // and completing a (civ) unique quarter adds a much larger one.
 const URBAN_TILE_COST = 5;
 const RESOURCE_RURAL_COST = 6;
+const DISTANCE_URBAN_COST = 2.5;
 const QUARTER_FORMATION_BONUS = 2;
 const UNIQUE_QUARTER_FORMATION_BONUS = 12;
 
@@ -1434,8 +1435,13 @@ function getUrbanTileAdjustment(location, candidates) {
   }
   // Preserve strong rural tiles: urbanizing a resource tile forgoes its resource yields, so it
   // costs more. The optimizer should keep resource tiles rural and build districts on weaker tiles.
-  const tileCost = URBAN_TILE_COST + (location && hasResource(location) ? RESOURCE_RURAL_COST : 0);
-  return bonus - tileCost;
+  const resourceCost = location && hasResource(location) ? RESOURCE_RURAL_COST : 0;
+  // Urban districts grow outward from the City Center, so cluster them near it: every ring past
+  // the first adjacent ring makes urbanizing a tile cost more. This keeps districts contiguous
+  // with the center instead of scattered across the radius.
+  const distance = Number(candidates[0]?.distance || 0);
+  const distanceCost = DISTANCE_URBAN_COST * Math.max(0, distance - 1);
+  return bonus - URBAN_TILE_COST - resourceCost - distanceCost;
 }
 
 function getFullPlanUrbanAdjustment(selected) {
@@ -1952,6 +1958,9 @@ function removeAllCityCenterPlanningTacksFromStore(triggerUi = true) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     removedTotal += removeCityCenterPlanningTack({ x, y }, triggerUi);
   }
+  // Force DMT to rebuild every icon from the (now-clean) cache. This also clears a stale
+  // city-center pin whose icon lingered even though its store entry was already gone.
+  if (triggerUi) safe(() => engine.trigger("MapTackLoadedFromStore"));
   return removedTotal;
 }
 
