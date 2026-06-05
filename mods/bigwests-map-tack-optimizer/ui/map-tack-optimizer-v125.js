@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.33-yield-potential-candidates";
+const BUILD_VERSION = "1.2.34-diag-pipeline";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -2143,13 +2143,24 @@ function getShownAnalysisForCenter(center) {
   return getAnalysisForCenter(center);
 }
 
+const DIAG = { defs: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, noYieldRejects: 0, searchOptions: 0, selected: 0 };
+
 function analyzeCity(center) {
+  const tackDefs = safe(() => getSpecificTackEntries(), []);
+  DIAG.defs = tackDefs.length;
+  DIAG.plotCandidates = 0;
+  DIAG.contextValidCandidates = 0;
+  DIAG.isolationValidCandidates = 0;
+  DIAG.noYieldRejects = 0;
   const radiusPlotIndexes = getRadiusPlotIndexes(center);
   const plotEntries = radiusPlotIndexes
     .map((plotIndex) => {
       const location = getPlotLocation(plotIndex);
       if (!location) return null;
       const candidates = getPlotTackCandidates(location, center, plotIndex) || [];
+      DIAG.plotCandidates += candidates.length;
+      DIAG.contextValidCandidates += candidates.filter((c) => c.contextValid).length;
+      DIAG.isolationValidCandidates += candidates.filter((c) => !c.contextValid).length;
       return { location, candidates };
     })
     .filter(Boolean);
@@ -2225,7 +2236,8 @@ function refreshNow(immediate = false) {
   const positiveTacks = getPositiveYieldTackCount(analysis.selected);
   const candidateTileCount = new Set(analysis.candidates.map((candidate) => candidate.key)).size;
   const candidateText = analysis.selected.length ? "" : " | candidates " + analysis.candidates.length + " on " + candidateTileCount + " tiles";
-  renderStatus(pinText + formatLocation(center) + " | city radius 3 (7 wide) | best max-2 combos | " + positiveTacks + "/" + analysis.selected.length + " yield tacks on " + plannedTileCount + " tiles | net yield score " + planScore.toFixed(1) + candidateText + actionText);
+  const diagText = " | defs:" + DIAG.defs + " cands:" + DIAG.plotCandidates + " valid:" + DIAG.isolationValidCandidates + " ctx:" + DIAG.contextValidCandidates;
+  renderStatus(pinText + formatLocation(center) + " | " + positiveTacks + "/" + analysis.selected.length + " tacks on " + plannedTileCount + " tiles | score " + planScore.toFixed(1) + diagText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
 
