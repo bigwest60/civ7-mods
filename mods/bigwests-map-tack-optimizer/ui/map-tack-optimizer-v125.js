@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.46-adjacency-potential";
+const BUILD_VERSION = "1.2.47-fill-diag";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -2383,22 +2383,30 @@ function scoreImprovementForFill(center, contextGroups, location, candidate) {
 function fillEmptyRuralTilesWithImprovements(center, plotEntries, selected) {
   const result = selected.slice();
   const usedCityUniqueTypes = new Set(getCandidateSetCityUniqueTypes(result));
+  DIAG.fillEmpty = 0; DIAG.fillWithImpCand = 0; DIAG.fillValid = 0; DIAG.fillBestScore = 0; DIAG.fillPlaced = 0;
   for (const entry of plotEntries) {
     const key = plotKey(entry.location);
     if (result.some((item) => item.key === key)) continue;
+    DIAG.fillEmpty++;
     const improvements = entry.candidates.filter((c) => c.classType === ConstructibleClassType.IMPROVEMENT && !c.isGeneric);
     if (!improvements.length) continue;
+    DIAG.fillWithImpCand++;
     const contextGroups = groupSelectedByPlot(result);
     let best = null;
+    let anyValid = false;
     for (const candidate of improvements) {
       if (isSinglePlacementSpecificTack(candidate) && usedCityUniqueTypes.has(candidate.tackType)) continue;
       if (!isCandidateSetValidInPlanContext(center, contextGroups, entry.location, [candidate])) continue;
+      anyValid = true;
       const score = scoreImprovementForFill(center, contextGroups, entry.location, candidate);
       if (!best || score > best.score) best = { candidate, score };
     }
+    if (anyValid) DIAG.fillValid++;
+    if (best && best.score > DIAG.fillBestScore) DIAG.fillBestScore = best.score;
     if (best && best.score > 0.0001) {
       result.push({ ...best.candidate, score: best.score, baseScore: best.score });
       if (isSinglePlacementSpecificTack(best.candidate)) usedCityUniqueTypes.add(best.candidate.tackType);
+      DIAG.fillPlaced++;
     }
   }
   return result;
@@ -2434,7 +2442,7 @@ function getShownAnalysisForCenter(center) {
   return getAnalysisForCenter(center);
 }
 
-const DIAG = { defs: 0, defsBldg: 0, defsWonder: 0, defsImp: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0 };
+const DIAG = { defs: 0, defsBldg: 0, defsWonder: 0, defsImp: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0, fillEmpty: 0, fillWithImpCand: 0, fillValid: 0, fillBestScore: 0, fillPlaced: 0 };
 
 function analyzeCity(center) {
   const tackDefs = safe(() => getSpecificTackEntries(), []);
@@ -2533,7 +2541,9 @@ function refreshNow(immediate = false) {
   const selW = analysis.selected.filter((s) => s.classType === ConstructibleClassType.WONDER).length;
   const selI = analysis.selected.filter((s) => s.classType === ConstructibleClassType.IMPROVEMENT).length;
   const adjTotal = analysis.selected.reduce((sum, s) => sum + safe(() => getStaticAdjacencyPotentialScore(s.location, s.tackType).score, 0), 0);
-  renderStatus("sel B" + selB + " W" + selW + " I" + selI + " | tiles " + plannedTileCount + "/" + candidateTileCount + " | adj " + adjTotal.toFixed(1) + " | score " + planScore.toFixed(1) + candidateText + actionText);
+  const palaceCount = analysis.selected.filter((s) => s.tackType === "BUILDING_PALACE").length;
+  const fillText = " | fill e" + DIAG.fillEmpty + " ic" + DIAG.fillWithImpCand + " v" + DIAG.fillValid + " bs" + DIAG.fillBestScore.toFixed(1) + " p" + DIAG.fillPlaced;
+  renderStatus("sel B" + selB + " W" + selW + " I" + selI + " pal" + palaceCount + " | tiles " + plannedTileCount + "/" + candidateTileCount + " | adj " + adjTotal.toFixed(1) + " | score " + planScore.toFixed(1) + fillText + candidateText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
 
