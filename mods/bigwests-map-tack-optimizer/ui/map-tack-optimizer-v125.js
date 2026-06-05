@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.34-diag-pipeline";
+const BUILD_VERSION = "1.2.37-relax-filters";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -880,8 +880,26 @@ function getSpecificTackEntries() {
   const excluded = getExcludedSpecificTacks();
   const currentAge = getCurrentAgeType();
   const entries = [];
+  let ageFiltered = 0, excludedFiltered = 0, classFiltered = 0, yieldFiltered = 0;
   for (const itemDef of getGameInfoTableRows("Constructibles")) {
-    if (!isSpecificTackDefAvailable(itemDef, excluded, currentAge)) continue;
+    if (!itemDef?.ConstructibleType) { classFiltered++; continue; }
+    // Skip city-center-only and archaeology items — never player-placeable
+    if (itemDef.Discovery || itemDef.Archaeology) { classFiltered++; continue; }
+    // Skip explicitly excluded items (e.g. ExcludedItems list) but NOT trait-locked items.
+    // Trait-locked buildings/wonders may be valid for the current civ; DMT's per-tile
+    // MapTackValidator will reject ones the player truly can't build. Previously,
+    // getExcludedSpecificTacks() excluded ALL items whose TraitType wasn't active,
+    // which dropped 41 out of 105 constructibles — including many the current player
+    // could actually build (civ-specific replacements for generic buildings).
+    if (ExcludedItems?.length && (ExcludedItems || []).includes(itemDef.ConstructibleType)) { excludedFiltered++; continue; }
+    if (!isCityStateUniqueImprovementAvailable(itemDef.ConstructibleType)) { excludedFiltered++; continue; }
+    // Include all constructible classes — DMT supports placing them and the validator
+    // will reject invalid ones. Only skip truly unplaceable types.
+    const validClass = [ConstructibleClassType.BUILDING, ConstructibleClassType.WONDER, ConstructibleClassType.IMPROVEMENT].includes(itemDef.ConstructibleClass);
+    if (!validClass && !isDmtChooserVisibleSpecificTack(itemDef)) { classFiltered++; continue; }
+    // Include all ages — a planning tool should consider future-age buildings too.
+    // DMT's validator will reject age-inappropriate placements.
+    // if (!isDmtChooserVisibleForAge(itemDef, currentAge)) { ageFiltered++; continue; }
     const dominantYieldType = getConstructibleDominantYieldType(itemDef.ConstructibleType);
     const entry = {
       tackType: itemDef.ConstructibleType,
@@ -892,8 +910,21 @@ function getSpecificTackEntries() {
       weight: getYieldWeight(dominantYieldType),
       cost: Number(itemDef.Cost || 0)
     };
-    if (hasYieldPotential(entry)) entries.push(entry);
+    // Keep entries with yield potential OR adjacency potential OR that are
+    // buildings/wonders (whose yields are computed contextually by DMT).
+    // Many Civ VII buildings have no base yield rows but produce yields through
+    // adjacency and quarter bonuses that only DMT can compute.
+    if (hasYieldPotential(entry) || entry.classType === ConstructibleClassType.BUILDING || entry.classType === ConstructibleClassType.WONDER) {
+      entries.push(entry);
+    } else {
+      yieldFiltered++;
+    }
   }
+  DIAG.totalRows = getGameInfoTableRows("Constructibles").length;
+  DIAG.ageFiltered = ageFiltered;
+  DIAG.excludedFiltered = excludedFiltered;
+  DIAG.classFiltered = classFiltered;
+  DIAG.yieldFiltered = yieldFiltered;
   const capped = entries
     .sort((a, b) => getSpecificTackEntryPriority(b) - getSpecificTackEntryPriority(a) || Number(a.cost || 0) - Number(b.cost || 0) || a.tackType.localeCompare(b.tackType))
     .slice(0, MAX_SPECIFIC_TACK_ENTRIES);
@@ -2143,7 +2174,7 @@ function getShownAnalysisForCenter(center) {
   return getAnalysisForCenter(center);
 }
 
-const DIAG = { defs: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, noYieldRejects: 0, searchOptions: 0, selected: 0 };
+const DIAG = { defs: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, noYieldRejects: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0 };
 
 function analyzeCity(center) {
   const tackDefs = safe(() => getSpecificTackEntries(), []);
@@ -2235,9 +2266,8 @@ function refreshNow(immediate = false) {
   const planScore = candidateSetScore(analysis.selected);
   const positiveTacks = getPositiveYieldTackCount(analysis.selected);
   const candidateTileCount = new Set(analysis.candidates.map((candidate) => candidate.key)).size;
-  const candidateText = analysis.selected.length ? "" : " | candidates " + analysis.candidates.length + " on " + candidateTileCount + " tiles";
-  const diagText = " | defs:" + DIAG.defs + " cands:" + DIAG.plotCandidates + " valid:" + DIAG.isolationValidCandidates + " ctx:" + DIAG.contextValidCandidates;
-  renderStatus(pinText + formatLocation(center) + " | " + positiveTacks + "/" + analysis.selected.length + " tacks on " + plannedTileCount + " tiles | score " + planScore.toFixed(1) + diagText + actionText);
+  const candidateText = analysis.selected.length ? "" : " | cands " + analysis.candidates.length + " on " + candidateTileCount + " tiles";
+  renderStatus("d" + DIAG.defs + "/" + DIAG.totalRows + " age" + DIAG.ageFiltered + " ex" + DIAG.excludedFiltered + " cls" + DIAG.classFiltered + " yld" + DIAG.yieldFiltered + " | " + analysis.selected.length + " tacks score " + planScore.toFixed(1) + candidateText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
 
