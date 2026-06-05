@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.48-fill-and-palace-fix";
+const BUILD_VERSION = "1.2.49-building-diag-cleanup";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -2451,7 +2451,7 @@ function getShownAnalysisForCenter(center) {
   return getAnalysisForCenter(center);
 }
 
-const DIAG = { defs: 0, defsBldg: 0, defsWonder: 0, defsImp: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0, fillEmpty: 0, fillWithImpCand: 0, fillValid: 0, fillBestScore: 0, fillPlaced: 0 };
+const DIAG = { defs: 0, defsBldg: 0, defsWonder: 0, defsImp: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0, fillEmpty: 0, fillWithImpCand: 0, fillValid: 0, fillBestScore: 0, fillPlaced: 0, watch: "", topUnsel: "" };
 
 function analyzeCity(center) {
   const tackDefs = safe(() => getSpecificTackEntries(), []);
@@ -2499,6 +2499,24 @@ function analyzeCity(center) {
   selected = centerTacks.concat(selected.filter((s) => s.tackType !== "BUILDING_PALACE"));
 
   const candidates = scoredPlotEntries.flatMap((entry) => entry.candidates);
+
+  const selectedTypes = new Set(selected.map((s) => s.tackType));
+  const watchTypes = ["BUILDING_MARKET", "BUILDING_LIBRARY", "BUILDING_ACADEMY"];
+  DIAG.watch = watchTypes.map((t) => {
+    const inDefs = tackDefs.some((d) => d.tackType === t);
+    const cands = candidates.filter((c) => c.tackType === t);
+    const maxScore = cands.reduce((m, c) => Math.max(m, Number(c.baseScore || 0)), 0);
+    return t.replace("BUILDING_", "").slice(0, 3) + (inDefs ? "" : "!d") + ":c" + cands.length + (selectedTypes.has(t) ? "S" : "") + ":" + maxScore.toFixed(1);
+  }).join(" ");
+  const bestByType = {};
+  for (const c of candidates) bestByType[c.tackType] = Math.max(bestByType[c.tackType] || 0, Number(c.baseScore || 0));
+  DIAG.topUnsel = Object.entries(bestByType)
+    .filter(([t]) => !selectedTypes.has(t))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([t, s]) => t.replace(/^(BUILDING|IMPROVEMENT|WONDER)_/, "").slice(0, 6) + s.toFixed(0))
+    .join(",");
+
   return { radiusPlotIndexes, candidates, selected };
 }
 
@@ -2555,7 +2573,8 @@ function refreshNow(immediate = false) {
   const adjTotal = analysis.selected.reduce((sum, s) => sum + safe(() => getStaticAdjacencyPotentialScore(s.location, s.tackType).score, 0), 0);
   const palaceCount = analysis.selected.filter((s) => s.tackType === "BUILDING_PALACE").length;
   const fillText = " | fill e" + DIAG.fillEmpty + " ic" + DIAG.fillWithImpCand + " v" + DIAG.fillValid + " bs" + DIAG.fillBestScore.toFixed(1) + " p" + DIAG.fillPlaced;
-  renderStatus("sel B" + selB + " W" + selW + " I" + selI + " pal" + palaceCount + " | tiles " + plannedTileCount + "/" + candidateTileCount + " | adj " + adjTotal.toFixed(1) + " | score " + planScore.toFixed(1) + fillText + candidateText + actionText);
+  const watchText = " | " + DIAG.watch + " | top " + DIAG.topUnsel;
+  renderStatus("sel B" + selB + " W" + selW + " I" + selI + " pal" + palaceCount + " | tiles " + plannedTileCount + "/" + candidateTileCount + " | adj " + adjTotal.toFixed(1) + " | score " + planScore.toFixed(1) + fillText + watchText + candidateText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
 
@@ -2621,7 +2640,10 @@ function placePlannedTacks(forceReplace = false) {
 
   STATE.suppressDmtRefresh = true;
   try {
+    // Remove any leftover city-center (city-hall) tacks across the whole radius, not just
+    // the center — older versions placed them and they otherwise linger on the map.
     removeCityCenterPlanningTack(center, false);
+    for (const location of radiusLocations) removeCityCenterPlanningTack(location, false);
 
     for (const group of groups) {
       const mapTackList = group.items
