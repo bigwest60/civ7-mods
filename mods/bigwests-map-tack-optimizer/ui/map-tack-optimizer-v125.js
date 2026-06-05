@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.44-keep-improvement-candidates";
+const BUILD_VERSION = "1.2.45-plan-city-center";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -851,6 +851,9 @@ function getExcludedSpecificTacks() {
       excluded.add(itemDef.ConstructibleType);
     }
   }
+  // The Palace belongs on the City Center tile, planned separately by planCityCenterTacks.
+  // Exclude it from the radius pool so it never lands on an outer tile.
+  excluded.add("BUILDING_PALACE");
   return excluded;
 }
 
@@ -959,6 +962,86 @@ function getSpecificTackEntries() {
   DIAG.defsImp = capped.filter((e) => e.classType === ConstructibleClassType.IMPROVEMENT).length;
   SPECIFIC_TACK_ENTRIES_CACHE.set(cacheKey, capped);
   return capped;
+}
+
+function isCityCenterBuildingType(type) {
+  return type === "BUILDING_PALACE" || safe(() => MapTackUtils.isCityCenter(type), false);
+}
+
+// City-center buildings (the Palace and city-hall/warehouse buildings) belong on the
+// City Center tile, not on the radius. They are excluded from getSpecificTackEntries,
+// so gather them separately here for the dedicated center-tile plan.
+function getCityCenterBuildingEntries() {
+  const currentAge = getCurrentAgeType();
+  const baseExcluded = new Set(ExcludedItems || []);
+  const entries = [];
+  const seen = new Set();
+  for (const itemDef of getGameInfoTableRows("Constructibles")) {
+    const type = itemDef?.ConstructibleType;
+    if (!type || seen.has(type)) continue;
+    if (itemDef.ConstructibleClass !== ConstructibleClassType.BUILDING) continue;
+    if (!isCityCenterBuildingType(type)) continue;
+    if (itemDef.Discovery || itemDef.Archaeology) continue;
+    if (baseExcluded.has(type)) continue;
+    if (!isTraitLockedTackAvailable(itemDef)) continue;
+    if (!isDmtChooserVisibleForAge(itemDef, currentAge)) continue;
+    seen.add(type);
+    const dominantYieldType = getConstructibleDominantYieldType(type);
+    entries.push({
+      tackType: type,
+      label: getTackLabel(type),
+      classType: itemDef.ConstructibleClass,
+      isGeneric: false,
+      yieldType: dominantYieldType,
+      weight: getYieldWeight(dominantYieldType),
+      cost: Number(itemDef.Cost || 0)
+    });
+  }
+  return entries;
+}
+
+// Plan the center tile with the Palace fixed first, then the best-scoring city-center
+// buildings that DMT validates alongside it (up to MAX_TACKS_PER_PLOT).
+function planCityCenterTacks(center) {
+  if (!center) return [];
+  const centerIndex = getPlotIndex(center);
+  const ordered = getCityCenterBuildingEntries().sort((a, b) => {
+    const ap = a.tackType === "BUILDING_PALACE" ? 1 : 0;
+    const bp = b.tackType === "BUILDING_PALACE" ? 1 : 0;
+    return bp - ap || getSpecificTackEntryPriority(b) - getSpecificTackEntryPriority(a) || a.tackType.localeCompare(b.tackType);
+  });
+  if (!ordered.length) return [];
+
+  const chosen = [];
+  const chosenTypes = [];
+  for (const entry of ordered) {
+    if (chosen.length >= MAX_TACKS_PER_PLOT) break;
+    const trialTypes = chosenTypes.concat(entry.tackType);
+    const existingTacks = chosen.map((c) => createBareDmtTack(center, c.tackType, c.classType));
+    const valid = withTemporaryDmtTacks(center, existingTacks, () =>
+      safe(() => MapTackValidator.isValid(center.x, center.y, entry.tackType, trialTypes), null));
+    if (!valid || !valid.isValid || valid.preventPlacement) continue;
+    chosen.push({
+      index: centerIndex,
+      location: center,
+      key: plotKey(center),
+      distance: 0,
+      score: 0,
+      baseScore: 0,
+      tieBreakScore: 0,
+      tackType: entry.tackType,
+      label: entry.label,
+      classType: entry.classType,
+      isGeneric: false,
+      yieldType: entry.yieldType,
+      contextValid: false,
+      yieldDetails: {}
+    });
+    chosenTypes.push(entry.tackType);
+  }
+  if (!chosen.length) return [];
+  const scored = scoreCandidateSetCandidatesInTemporaryContext(center, chosen, false);
+  return scored.map((c) => ({ ...c, index: centerIndex, location: center, key: plotKey(center), distance: 0 }));
 }
 
 function getPlotIndex(location) {
@@ -2290,6 +2373,7 @@ function analyzeCity(center) {
 
   selected = improveSelectedByFullPlanYield(center, scoredPlotEntries, selected);
   selected = fillEmptyRuralTilesWithImprovements(center, scoredPlotEntries, selected);
+  selected = safe(() => planCityCenterTacks(center), []).concat(selected);
 
   const candidates = scoredPlotEntries.flatMap((entry) => entry.candidates);
   return { radiusPlotIndexes, candidates, selected };
@@ -2393,8 +2477,9 @@ function placePlannedTacks(forceReplace = false) {
   }
 
   const analysis = getShownPlanForApply();
-  const groups = groupSelectedByPlot(analysis.selected)
-    .filter((group) => plotKey(group.location) !== plotKey(center));
+  // The center group (Palace + city-center buildings) is now part of the plan and is
+  // placed alongside the radius groups.
+  const groups = groupSelectedByPlot(analysis.selected);
   if (!groups.length) {
     renderStatus("No shown plan to apply. Pin a center again to rebuild the plan.");
     return;
