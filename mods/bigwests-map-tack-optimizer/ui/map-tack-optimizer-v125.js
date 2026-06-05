@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.39-fix-trait-lookup";
+const BUILD_VERSION = "1.2.43-fill-rural-improvements";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -24,10 +24,10 @@ const CITY_RADIUS = 3;
 const MAX_TACKS_PER_PLOT = 2;
 const PREVIEW_LIMIT = 99;
 const CITY_CENTER_TACK_TYPE = "BUILDING_CITY_HALL";
-const MAX_CITY_SEARCH_CANDIDATES_PER_TILE = 72;
-const MAX_CITY_SEARCH_OPTIONS_PER_TILE = 24;
-const MAX_CITY_SEARCH_STATES = 180000;
-const MAX_CLASS_SEARCH_CANDIDATES_PER_TILE = 16;
+const MAX_CITY_SEARCH_CANDIDATES_PER_TILE = 128;
+const MAX_CITY_SEARCH_OPTIONS_PER_TILE = 36;
+const MAX_CITY_SEARCH_STATES = 250000;
+const MAX_CLASS_SEARCH_CANDIDATES_PER_TILE = 24;
 
 const RADIUS_FILL = { x: 0.08, y: 0.44, z: 0.72, w: 0.18 };
 const CENTER_FILL = { x: 0.95, y: 0.78, z: 0.2, w: 0.68 };
@@ -51,8 +51,8 @@ const YIELD_TACK_TYPES = [
 
 const CLASS_PRIORITY = {
   [ConstructibleClassType.WONDER]: 0,
-  [ConstructibleClassType.BUILDING]: 0,
-  [ConstructibleClassType.IMPROVEMENT]: 0
+  [ConstructibleClassType.BUILDING]: 0.1,
+  [ConstructibleClassType.IMPROVEMENT]: 0.2
 };
 
 const STATE = {
@@ -127,7 +127,7 @@ function setStorageItem(key, value) {
 
 const GAME_INFO_TABLE_ROWS_CACHE = new Map();
 const SPECIFIC_TACK_ENTRIES_CACHE = new Map();
-const MAX_SPECIFIC_TACK_ENTRIES = 192;
+const MAX_SPECIFIC_TACK_ENTRIES = 256;
 
 function getGameInfoTableRows(tableName) {
   if (GAME_INFO_TABLE_ROWS_CACHE.has(tableName)) return GAME_INFO_TABLE_ROWS_CACHE.get(tableName);
@@ -642,6 +642,25 @@ function getResourceAdjacencyFallbackScore(location, tackType, yieldDetails) {
   return { score, matchingAmount };
 }
 
+// An improvement's real value is the yield of the rural tile it works (terrain +
+// feature + resource). DMT's getYieldDetails and the Constructible_YieldChanges
+// tables report ~0 for bare improvement tacks, so this is the only signal that
+// makes farms/mines/camps worth placing.
+function getTileIntrinsicYieldScore(location) {
+  const plotIndex = getPlotIndex(location);
+  if (plotIndex < 0) return { score: 0, matchingAmount: 0, totals: {} };
+  const tileYields = getPlotYields(plotIndex, getLocalPlayerID());
+  let score = 0;
+  const totals = {};
+  for (const [yieldType, amountValue] of Object.entries(tileYields)) {
+    const amount = Number(amountValue || 0);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    totals[yieldType] = (totals[yieldType] || 0) + amount;
+    score += amount * getYieldWeight(yieldType);
+  }
+  return { score, matchingAmount: 0, totals };
+}
+
 function getPlannedDistrictType(tackTypes, classTypes, isCenter) {
   if (isCenter) return "DISTRICT_CITY_CENTER";
   if (classTypes.includes(ConstructibleClassType.WONDER)) return "DISTRICT_WONDER";
@@ -921,7 +940,7 @@ function getSpecificTackEntries() {
       weight: getYieldWeight(dominantYieldType),
       cost: Number(itemDef.Cost || 0)
     };
-    if (hasYieldPotential(entry) || entry.classType === ConstructibleClassType.BUILDING || entry.classType === ConstructibleClassType.WONDER) {
+    if (hasYieldPotential(entry) || entry.classType === ConstructibleClassType.BUILDING || entry.classType === ConstructibleClassType.WONDER || entry.classType === ConstructibleClassType.IMPROVEMENT) {
       entries.push(entry);
     } else {
       yieldFiltered++;
@@ -1315,8 +1334,11 @@ function compareCandidateSetOptions(a, b) {
 function isCandidateSetOptionWorthKeeping(option) {
   if (!option) return false;
   if (option.score > 0) return true;
-  if (option.candidates.some((candidate) => candidate.contextValid)) return true;
-  return option.candidates.some((candidate) => (candidate.outgoingWonderScore || 0) > 0 || (candidate.plannedDistrictScore || 0) > 0);
+  // Keep candidates that are valid buildings/wonders/improvements even with zero
+  // isolation score — their yields come from adjacency and plan context which DMT
+  // computes during re-scoring. Without this, improvements get killed pre-search.
+  if (option.candidates.some((c) => c.classType && !c.isGeneric)) return true;
+  return option.candidates.some((c) => (c.outgoingWonderScore || 0) > 0 || (c.plannedDistrictScore || 0) > 0 || c.contextValid);
 }
 
 function getCandidateSearchPool(candidates) {
@@ -2154,6 +2176,41 @@ function improveSelectedByFullPlanYield(center, plotEntries, selected) {
   return best.selected;
 }
 
+function scoreImprovementForFill(center, contextGroups, location, candidate) {
+  const scored = scoreCandidateSetCandidatesInFullPlanContext(center, contextGroups, location, [candidate])[0];
+  const dmtScore = scored ? Number(scored.baseScore || 0) : 0;
+  const tileScore = getTileIntrinsicYieldScore(location).score;
+  return Math.max(dmtScore, tileScore);
+}
+
+// After the urban core (buildings/wonders) is optimized, rural tiles are typically
+// left empty because improvements score ~0 in DMT's isolation model. Fill each empty
+// radius tile with its best valid improvement, valued by the worked-tile yield, so the
+// plan reflects a complete max-yield city instead of a sparse building-only layout.
+function fillEmptyRuralTilesWithImprovements(center, plotEntries, selected) {
+  const result = selected.slice();
+  const usedCityUniqueTypes = new Set(getCandidateSetCityUniqueTypes(result));
+  for (const entry of plotEntries) {
+    const key = plotKey(entry.location);
+    if (result.some((item) => item.key === key)) continue;
+    const improvements = entry.candidates.filter((c) => c.classType === ConstructibleClassType.IMPROVEMENT && !c.isGeneric);
+    if (!improvements.length) continue;
+    const contextGroups = groupSelectedByPlot(result);
+    let best = null;
+    for (const candidate of improvements) {
+      if (isSinglePlacementSpecificTack(candidate) && usedCityUniqueTypes.has(candidate.tackType)) continue;
+      if (!isCandidateSetValidInPlanContext(center, contextGroups, entry.location, [candidate])) continue;
+      const score = scoreImprovementForFill(center, contextGroups, entry.location, candidate);
+      if (!best || score > best.score) best = { candidate, score };
+    }
+    if (best && best.score > 0.0001) {
+      result.push({ ...best.candidate, score: best.score, baseScore: best.score });
+      if (isSinglePlacementSpecificTack(best.candidate)) usedCityUniqueTypes.add(best.candidate.tackType);
+    }
+  }
+  return result;
+}
+
 function invalidateAnalysisCache() {
   STATE.analysisCacheKey = null;
   STATE.analysisCache = null;
@@ -2225,6 +2282,7 @@ function analyzeCity(center) {
   }
 
   selected = improveSelectedByFullPlanYield(center, scoredPlotEntries, selected);
+  selected = fillEmptyRuralTilesWithImprovements(center, scoredPlotEntries, selected);
 
   const candidates = scoredPlotEntries.flatMap((entry) => entry.candidates);
   return { radiusPlotIndexes, candidates, selected };
@@ -2277,7 +2335,10 @@ function refreshNow(immediate = false) {
   const positiveTacks = getPositiveYieldTackCount(analysis.selected);
   const candidateTileCount = new Set(analysis.candidates.map((candidate) => candidate.key)).size;
   const candidateText = analysis.selected.length ? "" : " | cands " + analysis.candidates.length + " on " + candidateTileCount + " tiles";
-  renderStatus("d" + DIAG.defs + " B" + DIAG.defsBldg + " W" + DIAG.defsWonder + " I" + DIAG.defsImp + " ex" + DIAG.excludedFiltered + " | " + analysis.selected.length + " tacks score " + planScore.toFixed(1) + candidateText + actionText);
+  const selB = analysis.selected.filter((s) => s.classType === ConstructibleClassType.BUILDING).length;
+  const selW = analysis.selected.filter((s) => s.classType === ConstructibleClassType.WONDER).length;
+  const selI = analysis.selected.filter((s) => s.classType === ConstructibleClassType.IMPROVEMENT).length;
+  renderStatus("sel B" + selB + " W" + selW + " I" + selI + " | tiles " + plannedTileCount + "/" + candidateTileCount + " | score " + planScore.toFixed(1) + candidateText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
 
