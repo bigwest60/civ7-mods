@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.55-cluster-near-center";
+const BUILD_VERSION = "1.2.56-warehouse-and-adjacency-emphasis";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -39,6 +39,14 @@ const RESOURCE_RURAL_COST = 6;
 const DISTANCE_URBAN_COST = 2.5;
 const QUARTER_FORMATION_BONUS = 2;
 const UNIQUE_QUARTER_FORMATION_BONUS = 12;
+// Civ 7 placement checklist: adjacency tiles are the city's best long-term tiles (specialists
+// later amplify adjacency), so weight a building's adjacency potential above its flat base yield
+// to make terrain-matching drive placement.
+const ADJACENCY_EMPHASIS = 1.5;
+// Warehouse buildings (Granary, Saw Pit, Brickyard, ...) gain no adjacency; their value is the
+// rural-improvement boost. Penalise putting a lone warehouse on a prime-adjacency tile so those
+// tiles are saved for adjacency buildings. Pairing a warehouse into a quarter is still fine.
+const WAREHOUSE_PRIME_TILE_COST = 2;
 
 const RADIUS_FILL = { x: 0.08, y: 0.44, z: 0.72, w: 0.18 };
 const CENTER_FILL = { x: 0.95, y: 0.78, z: 0.2, w: 0.68 };
@@ -734,10 +742,43 @@ function getStaticAdjacencyPotentialScore(location, tackType, yieldType) {
 // The adjacency contribution for a tack on a tile: the greater of what DMT actually
 // reports right now (unlocked adjacencies) and the full static potential (all adjacencies
 // regardless of unlock state). Using max avoids double-counting when some are unlocked.
+function isWarehouseTack(tackType) {
+  return safe(() => MapTackUtils.hasTag(tackType, "WAREHOUSE"), false);
+}
+
+function isWonderConstructibleType(type) {
+  return safe(() => MapTackUtils.getConstructibleClassType(type), null) === ConstructibleClassType.WONDER;
+}
+
+// Count the prime-adjacency features around a tile per the Civ 7 checklist: mountains and
+// natural wonders (culture/happiness), coast and navigable rivers (food/gold), resources
+// (science/production) and wonders (everything). Tiles with a high count should host
+// adjacency buildings, not warehouses.
+const PRIME_FEATURE_COUNT_CACHE = new Map();
+function getPrimeAdjacencyFeatureCount(location) {
+  const cacheKey = plotKey(location);
+  if (PRIME_FEATURE_COUNT_CACHE.has(cacheKey)) return PRIME_FEATURE_COUNT_CACHE.get(cacheKey);
+  let count = 0;
+  for (const plot of safe(() => MapTackUtils.getAdjacentPlotDetails(location.x, location.y), [])) {
+    const d = plot?.details;
+    if (!d) continue;
+    if (d.terrain === "TERRAIN_MOUNTAIN") count += 1;
+    if (d.isNaturalWonder) count += 1;
+    if (d.terrain === "TERRAIN_COAST") count += 1;
+    if (d.terrain === "TERRAIN_NAVIGABLE_RIVER") count += 1;
+    if (d.resource != null) count += 1;
+    if (Array.isArray(d.constructibles) && d.constructibles.some(isWonderConstructibleType)) count += 1;
+  }
+  PRIME_FEATURE_COUNT_CACHE.set(cacheKey, count);
+  return count;
+}
+
 function getAdjacencyContributionScore(location, tackType, yieldType, reportedAdjacencies) {
+  // Warehouses do not benefit from adjacency in Civ 7.
+  if (isWarehouseTack(tackType)) return 0;
   const reportedScore = scoreYieldDetails(reportedAdjacencies || [], {}, { yieldType }).score;
   const potential = getStaticAdjacencyPotentialScore(location, tackType, yieldType);
-  return Math.max(0, potential.score - reportedScore);
+  return ADJACENCY_EMPHASIS * Math.max(0, potential.score - reportedScore);
 }
 
 // An improvement's real value is the yield of the rural tile it works (terrain +
@@ -1441,7 +1482,13 @@ function getUrbanTileAdjustment(location, candidates) {
   // with the center instead of scattered across the radius.
   const distance = Number(candidates[0]?.distance || 0);
   const distanceCost = DISTANCE_URBAN_COST * Math.max(0, distance - 1);
-  return bonus - URBAN_TILE_COST - resourceCost - distanceCost;
+  // Don't waste a prime-adjacency tile on warehouse-only districts. If every building here is a
+  // warehouse, charge for each prime feature this tile would squander; pairing a warehouse with a
+  // real adjacency building (completing a quarter) avoids the penalty since that building uses it.
+  const buildings = candidates.filter((candidate) => candidate.classType === ConstructibleClassType.BUILDING);
+  const warehouseOnly = buildings.length > 0 && buildings.every((candidate) => isWarehouseTack(candidate.tackType));
+  const warehouseCost = warehouseOnly && location ? WAREHOUSE_PRIME_TILE_COST * getPrimeAdjacencyFeatureCount(location) : 0;
+  return bonus - URBAN_TILE_COST - resourceCost - distanceCost - warehouseCost;
 }
 
 function getFullPlanUrbanAdjustment(selected) {
@@ -2599,8 +2646,11 @@ function analyzeCity(center) {
   let quarterTiles = 0;
   let uniqueQuarters = 0;
   let singleBuildingTiles = 0;
+  let warehouseCount = 0;
+  let warehouseOnPrime = 0;
   for (const group of groupSelectedByPlot(selected)) {
-    const buildingCount = group.items.filter((i) => i.classType === ConstructibleClassType.BUILDING).length;
+    const buildingItems = group.items.filter((i) => i.classType === ConstructibleClassType.BUILDING);
+    const buildingCount = buildingItems.length;
     if (buildingCount >= 2) {
       quarterTiles += 1;
       const qt = getPlannedQuarterType(group.items.map((i) => i.tackType));
@@ -2608,8 +2658,12 @@ function analyzeCity(center) {
     } else if (buildingCount === 1) {
       singleBuildingTiles += 1;
     }
+    const warehousesHere = buildingItems.filter((i) => isWarehouseTack(i.tackType));
+    warehouseCount += warehousesHere.length;
+    const nonWarehouseHere = buildingCount - warehousesHere.length;
+    if (warehousesHere.length > 0 && nonWarehouseHere === 0 && getPrimeAdjacencyFeatureCount(group.location) > 0) warehouseOnPrime += 1;
   }
-  DIAG.quarters = "q" + quarterTiles + " uq" + uniqueQuarters + " solo" + singleBuildingTiles;
+  DIAG.quarters = "q" + quarterTiles + " uq" + uniqueQuarters + " solo" + singleBuildingTiles + " wh" + warehouseCount + "/" + warehouseOnPrime + "p";
 
   const ccFound = [];
   const cacheMap = safe(() => MapTackStore?.cacheMap, null) || {};
