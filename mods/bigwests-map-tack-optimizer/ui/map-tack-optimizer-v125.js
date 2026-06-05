@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.51-citycenter-pin-sweep";
+const BUILD_VERSION = "1.2.52-citycenter-sweep-by-key";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -1889,7 +1889,8 @@ function removeCityCenterPlanningTack(location, triggerUi = true) {
   const removed = existing.filter((tack) => tack?.type === CITY_CENTER_TACK_TYPE);
   const remaining = existing.filter((tack) => tack?.type !== CITY_CENTER_TACK_TYPE);
   if (removed.length === 0) return 0;
-  for (const mapTackData of removed) requestDmtTackRemoval(mapTackData);
+  // Inject coordinates so DMT can locate the tack even if the stored entry lacked x/y.
+  for (const mapTackData of removed) requestDmtTackRemoval({ ...mapTackData, x: location.x, y: location.y });
   updateDmtTackStore(location, remaining, triggerUi);
   safe(() => engine.trigger("CityCenterMapTackUpdated"));
   return removed.length;
@@ -1906,10 +1907,12 @@ function removeAllCityCenterPlanningTacksFromStore(triggerUi = true) {
   let removedTotal = 0;
   for (const key of Object.keys(cacheMap)) {
     const list = cacheMap[key];
-    if (!Array.isArray(list)) continue;
-    const marker = list.find((tack) => tack?.type === CITY_CENTER_TACK_TYPE && Number.isFinite(tack?.x) && Number.isFinite(tack?.y));
-    if (!marker) continue;
-    removedTotal += removeCityCenterPlanningTack({ x: marker.x, y: marker.y }, triggerUi);
+    if (!Array.isArray(list) || !list.some((tack) => tack?.type === CITY_CENTER_TACK_TYPE)) continue;
+    // DMT keys the store by "x-y"; derive the location from the key so this works even when
+    // the stored tack entry itself is missing x/y fields.
+    const [x, y] = String(key).split("-").map(Number);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    removedTotal += removeCityCenterPlanningTack({ x, y }, triggerUi);
   }
   return removedTotal;
 }
