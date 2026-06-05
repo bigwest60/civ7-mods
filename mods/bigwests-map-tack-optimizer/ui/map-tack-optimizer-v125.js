@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.56-warehouse-and-adjacency-emphasis";
+const BUILD_VERSION = "1.2.57-checklist-full";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -36,17 +36,30 @@ const MAX_CLASS_SEARCH_CANDIDATES_PER_TILE = 24;
 // and completing a (civ) unique quarter adds a much larger one.
 const URBAN_TILE_COST = 5;
 const RESOURCE_RURAL_COST = 6;
-const DISTANCE_URBAN_COST = 2.5;
+// Best-adjacency wins over clustering (user directive + checklist priority #2): keep only a small
+// per-ring tie-breaker so that, all else equal, a closer tile is preferred, but a genuinely better
+// adjacency tile a ring or two out still wins.
+const DISTANCE_URBAN_COST = 0.75;
 const QUARTER_FORMATION_BONUS = 2;
 const UNIQUE_QUARTER_FORMATION_BONUS = 12;
 // Civ 7 placement checklist: adjacency tiles are the city's best long-term tiles (specialists
 // later amplify adjacency), so weight a building's adjacency potential above its flat base yield
 // to make terrain-matching drive placement.
-const ADJACENCY_EMPHASIS = 1.5;
+const ADJACENCY_EMPHASIS = 2.0;
 // Warehouse buildings (Granary, Saw Pit, Brickyard, ...) gain no adjacency; their value is the
 // rural-improvement boost. Penalise putting a lone warehouse on a prime-adjacency tile so those
 // tiles are saved for adjacency buildings. Pairing a warehouse into a quarter is still fine.
 const WAREHOUSE_PRIME_TILE_COST = 2;
+// Wonders give adjacency to every building type, so they are best placed where many districts can
+// surround them. Reward a wonder per buildable land neighbour that could become an adjacent district.
+const WONDER_ANCHOR_BONUS = 1.25;
+// Rural improvements should form yield clusters so warehouse bonuses matter (checklist #6): reward
+// an improvement next to same-category improvements, and reward it when a matching warehouse is planned.
+const IMPROVEMENT_CLUSTER_BONUS = 1.0;
+const WAREHOUSE_IMPROVEMENT_SYNERGY = 2.0;
+// Unique improvements are usually ageless and stay valuable across ages (checklist #7): save good
+// rural tiles for them by boosting their fill priority.
+const UNIQUE_IMPROVEMENT_BONUS = 8;
 
 const RADIUS_FILL = { x: 0.08, y: 0.44, z: 0.72, w: 0.18 };
 const CENTER_FILL = { x: 0.95, y: 0.78, z: 0.2, w: 0.68 };
@@ -773,6 +786,40 @@ function getPrimeAdjacencyFeatureCount(location) {
   return count;
 }
 
+const WATER_OR_IMPASSABLE_TERRAINS = new Set(["TERRAIN_OCEAN", "TERRAIN_COAST", "TERRAIN_NAVIGABLE_RIVER", "TERRAIN_MOUNTAIN"]);
+const BUILDABLE_LAND_NEIGHBOR_CACHE = new Map();
+function getBuildableLandNeighborCount(location) {
+  const cacheKey = plotKey(location);
+  if (BUILDABLE_LAND_NEIGHBOR_CACHE.has(cacheKey)) return BUILDABLE_LAND_NEIGHBOR_CACHE.get(cacheKey);
+  let count = 0;
+  for (const plot of safe(() => MapTackUtils.getAdjacentPlotDetails(location.x, location.y), [])) {
+    const d = plot?.details;
+    if (!d) continue;
+    if (d.isNaturalWonder) continue;
+    if (WATER_OR_IMPASSABLE_TERRAINS.has(d.terrain)) continue;
+    count += 1;
+  }
+  BUILDABLE_LAND_NEIGHBOR_CACHE.set(cacheKey, count);
+  return count;
+}
+
+// The warehouse "category" an improvement benefits from, by its dominant yield: food warehouses
+// (Granary, Fishing Quay, ...) boost food improvements; production warehouses (Saw Pit,
+// Brickyard, ...) boost production improvements.
+function getImprovementYieldCategory(tackType) {
+  const yieldType = getConstructibleDominantYieldType(tackType);
+  if (yieldType === "YIELD_FOOD") return "FOOD";
+  if (yieldType === "YIELD_PRODUCTION") return "PRODUCTION";
+  return "OTHER";
+}
+
+function isUniqueImprovement(tackType) {
+  if (safe(() => MapTackUtils.getConstructibleClassType(tackType), null) !== ConstructibleClassType.IMPROVEMENT) return false;
+  const def = safe(() => GameInfo.Constructibles.lookup(tackType), null);
+  if (def?.TraitType) return true;
+  return safe(() => MapTackUtils.hasTag(tackType, "CITY_STATE_UNIQUE_IMPROVEMENT"), false);
+}
+
 function getAdjacencyContributionScore(location, tackType, yieldType, reportedAdjacencies) {
   // Warehouses do not benefit from adjacency in Civ 7.
   if (isWarehouseTack(tackType)) return 0;
@@ -1488,7 +1535,11 @@ function getUrbanTileAdjustment(location, candidates) {
   const buildings = candidates.filter((candidate) => candidate.classType === ConstructibleClassType.BUILDING);
   const warehouseOnly = buildings.length > 0 && buildings.every((candidate) => isWarehouseTack(candidate.tackType));
   const warehouseCost = warehouseOnly && location ? WAREHOUSE_PRIME_TILE_COST * getPrimeAdjacencyFeatureCount(location) : 0;
-  return bonus - URBAN_TILE_COST - resourceCost - distanceCost - warehouseCost;
+  // Anchor wonders where many districts can grow around them (wonders boost every adjacent
+  // building), so reward a wonder per buildable land neighbour.
+  const hasWonder = candidates.some((candidate) => candidate.classType === ConstructibleClassType.WONDER);
+  const wonderAnchorBonus = hasWonder && location ? WONDER_ANCHOR_BONUS * getBuildableLandNeighborCount(location) : 0;
+  return bonus - URBAN_TILE_COST - resourceCost - distanceCost - warehouseCost + wonderAnchorBonus;
 }
 
 function getFullPlanUrbanAdjustment(selected) {
@@ -2507,7 +2558,24 @@ function scoreImprovementForFill(center, contextGroups, location, candidate) {
   const constructibleScore = scoreYieldDetails(safe(() => MapTackUtils.getConstructibleYieldChanges(candidate.tackType), []), {}, {}).score;
   const adjacencyScore = getStaticAdjacencyPotentialScore(location, candidate.tackType).score;
   const resourceBonus = hasResource(location) ? 6 : 0;
-  const realSignals = Math.max(dmtScore, tileScore) + constructibleScore + adjacencyScore + resourceBonus;
+  // Checklist #6: cluster same-category improvements so warehouse bonuses matter.
+  const cat = getImprovementYieldCategory(candidate.tackType);
+  let sameCategoryNeighbors = 0;
+  let matchingWarehouseNearby = false;
+  for (const group of contextGroups) {
+    if (!group.location || getPlotDistance(location, group.location) !== 1) continue;
+    for (const item of group.items) {
+      if (item.classType === ConstructibleClassType.IMPROVEMENT && getImprovementYieldCategory(item.tackType) === cat) sameCategoryNeighbors += 1;
+      if (item.classType === ConstructibleClassType.BUILDING && isWarehouseTack(item.tackType)) {
+        const whCat = safe(() => MapTackUtils.hasTag(item.tackType, "FOOD_WAREHOUSE"), false) ? "FOOD" : safe(() => MapTackUtils.hasTag(item.tackType, "PRODUCTION_WAREHOUSE"), false) ? "PRODUCTION" : "OTHER";
+        if (whCat === cat) matchingWarehouseNearby = true;
+      }
+    }
+  }
+  const clusterBonus = sameCategoryNeighbors * IMPROVEMENT_CLUSTER_BONUS + (matchingWarehouseNearby ? WAREHOUSE_IMPROVEMENT_SYNERGY : 0);
+  // Checklist #7: unique improvements are ageless and disproportionately valuable.
+  const uniqueBonus = isUniqueImprovement(candidate.tackType) ? UNIQUE_IMPROVEMENT_BONUS : 0;
+  const realSignals = Math.max(dmtScore, tileScore) + constructibleScore + adjacencyScore + resourceBonus + clusterBonus + uniqueBonus;
   return 1 + realSignals;
 }
 
@@ -2664,6 +2732,8 @@ function analyzeCity(center) {
     if (warehousesHere.length > 0 && nonWarehouseHere === 0 && getPrimeAdjacencyFeatureCount(group.location) > 0) warehouseOnPrime += 1;
   }
   DIAG.quarters = "q" + quarterTiles + " uq" + uniqueQuarters + " solo" + singleBuildingTiles + " wh" + warehouseCount + "/" + warehouseOnPrime + "p";
+  const uniqueImprovCount = selected.filter((s) => s.classType === ConstructibleClassType.IMPROVEMENT && isUniqueImprovement(s.tackType)).length;
+  DIAG.quarters += " ui" + uniqueImprovCount;
 
   const ccFound = [];
   const cacheMap = safe(() => MapTackStore?.cacheMap, null) || {};
