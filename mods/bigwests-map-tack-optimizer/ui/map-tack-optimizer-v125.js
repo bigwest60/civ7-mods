@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.45-plan-city-center";
+const BUILD_VERSION = "1.2.46-adjacency-potential";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -584,7 +584,15 @@ function getAdjacentResourceCounts(location) {
   return counts;
 }
 
+const CONSTRUCTIBLE_ADJACENCY_IDS_CACHE = new Map();
 function getConstructibleAdjacencyIds(tackType) {
+  if (CONSTRUCTIBLE_ADJACENCY_IDS_CACHE.has(tackType)) return CONSTRUCTIBLE_ADJACENCY_IDS_CACHE.get(tackType);
+  const result = computeConstructibleAdjacencyIds(tackType);
+  CONSTRUCTIBLE_ADJACENCY_IDS_CACHE.set(tackType, result);
+  return result;
+}
+
+function computeConstructibleAdjacencyIds(tackType) {
   const ids = [];
   for (const row of getGameInfoTableRows("Constructible_Adjacencies")) {
     if (row?.ConstructibleType === tackType && row.YieldChangeId) ids.push(row.YieldChangeId);
@@ -640,6 +648,85 @@ function getResourceAdjacencyFallbackScore(location, tackType, yieldDetails) {
   }
 
   return { score, matchingAmount };
+}
+
+function countMatchingAdjacentPlots(adjacentPlotDetails, predicate) {
+  let count = 0;
+  for (const plot of adjacentPlotDetails) {
+    const value = safe(() => predicate(plot), false);
+    if (value === true) count += 1;
+    else if (typeof value === "number" && value > 0) count += value;
+  }
+  return count;
+}
+
+// Replicates DMT's calculateAdjacencyYields for the STATIC adjacency types (terrain,
+// river, navigable river, feature, feature class, biome, lake, natural wonder, resource)
+// but WITHOUT the requiresActivation/isAdjacencyUnlocked gate. At game start almost no
+// adjacencies are unlocked, so DMT reports ~0 — yet for PLANNING a max-yield city we
+// must value a building's full adjacency potential (Monument by a mountain, Cothon by a
+// navigable river, Academy by a resource). Dynamic constructible/district/quarter
+// adjacency is intentionally excluded here; it is handled by getPlannedDistrictAdjacencyScore.
+function getStaticAdjacencyPotentialDetails(location, tackType) {
+  const adjacencyIds = getConstructibleAdjacencyIds(tackType);
+  if (!adjacencyIds.length) return [];
+  const adjacentPlotDetails = safe(() => MapTackUtils.getAdjacentPlotDetails(location.x, location.y), []);
+  if (!adjacentPlotDetails.length) return [];
+  const details = [];
+  for (const adjacencyId of adjacencyIds) {
+    const def = safe(() => GameInfo.Adjacency_YieldChanges.lookup(adjacencyId), null);
+    if (!def?.YieldType) continue;
+    const yieldChange = Number(def.YieldChange || 0);
+    if (!yieldChange) continue;
+    let count = 0;
+    if (def.AdjacentBiome) count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => e?.details?.biome === def.AdjacentBiome);
+    if (def.AdjacentTerrain) count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => e?.details?.terrain === def.AdjacentTerrain);
+    if (def.AdjacentFeature) count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => e?.details?.feature === def.AdjacentFeature);
+    if (def.AdjacentFeatureClass) count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => safe(() => MapTackUtils.getFeatureClassType(e?.details?.feature), null) === def.AdjacentFeatureClass);
+    if (def.AdjacentLake) count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => e?.details?.isLake);
+    if (def.AdjacentNaturalWonder) count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => e?.details?.isNaturalWonder);
+    if (def.AdjacentRiver) count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => e?.details?.isRiver);
+    if (def.AdjacentNavigableRiver) count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => e?.details?.terrain === "TERRAIN_NAVIGABLE_RIVER");
+    if (def.AdjacentResource) count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => e?.details?.resource != null);
+    if (def.AdjacentSeaResource) count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => e?.details?.resource != null);
+    if (def.AdjacentResourceClass && def.AdjacentResourceClass !== "NO_RESOURCECLASS") {
+      count += countMatchingAdjacentPlots(adjacentPlotDetails, (e) => {
+        const resource = e?.details?.resource;
+        return resource ? safe(() => GameInfo.Resources.lookup(resource)?.ResourceClassType, null) === def.AdjacentResourceClass : false;
+      });
+    }
+    if (count > 0) details.push({ type: def.YieldType, amount: count * yieldChange });
+  }
+  return details;
+}
+
+const STATIC_ADJACENCY_SCORE_CACHE = new Map();
+function getStaticAdjacencyPotentialScore(location, tackType, yieldType) {
+  const cacheKey = tackType + "@" + plotKey(location);
+  let entry = STATIC_ADJACENCY_SCORE_CACHE.get(cacheKey);
+  if (!entry) {
+    let score = 0;
+    const totals = {};
+    for (const detail of getStaticAdjacencyPotentialDetails(location, tackType)) {
+      const amount = Number(detail.amount || 0);
+      if (!amount) continue;
+      totals[detail.type] = (totals[detail.type] || 0) + amount;
+      score += amount * getYieldWeight(detail.type);
+    }
+    entry = { score, totals };
+    STATIC_ADJACENCY_SCORE_CACHE.set(cacheKey, entry);
+  }
+  const matchingAmount = yieldType ? Number(entry.totals[yieldType] || 0) : 0;
+  return { score: entry.score, matchingAmount };
+}
+
+// The adjacency contribution for a tack on a tile: the greater of what DMT actually
+// reports right now (unlocked adjacencies) and the full static potential (all adjacencies
+// regardless of unlock state). Using max avoids double-counting when some are unlocked.
+function getAdjacencyContributionScore(location, tackType, yieldType, reportedAdjacencies) {
+  const reportedScore = scoreYieldDetails(reportedAdjacencies || [], {}, { yieldType }).score;
+  const potential = getStaticAdjacencyPotentialScore(location, tackType, yieldType);
+  return Math.max(0, potential.score - reportedScore);
 }
 
 // An improvement's real value is the yield of the rural tile it works (terrain +
@@ -847,8 +934,17 @@ function getExcludedSpecificTacks() {
     }
   }
   for (const itemDef of getGameInfoTableRows("Constructibles")) {
-    if (itemDef?.ConstructibleClass === ConstructibleClassType.BUILDING && safe(() => MapTackUtils.isCityCenter(itemDef.ConstructibleType), false)) {
-      excluded.add(itemDef.ConstructibleType);
+    if (itemDef?.ConstructibleClass !== ConstructibleClassType.BUILDING) continue;
+    const type = itemDef.ConstructibleType;
+    // City-center buildings are planned separately on the center tile.
+    if (safe(() => MapTackUtils.isCityCenter(type), false)) {
+      excluded.add(type);
+      continue;
+    }
+    // Walls / fortifications are "slotless" (tag IGNORE_DISTRICT_PLACEMENT_CAP). They
+    // produce no yields, so they are noise for a yield optimizer — exclude them.
+    if (safe(() => MapTackUtils.isSlotless(type), false)) {
+      excluded.add(type);
     }
   }
   // The Palace belongs on the City Center tile, planned separately by planCityCenterTacks.
@@ -981,6 +1077,8 @@ function getCityCenterBuildingEntries() {
     if (!type || seen.has(type)) continue;
     if (itemDef.ConstructibleClass !== ConstructibleClassType.BUILDING) continue;
     if (!isCityCenterBuildingType(type)) continue;
+    // The bare city-hall marker is redundant — the center tile is already the city center.
+    if (type === CITY_CENTER_TACK_TYPE) continue;
     if (itemDef.Discovery || itemDef.Archaeology) continue;
     if (baseExcluded.has(type)) continue;
     if (!isTraitLockedTackAvailable(itemDef)) continue;
@@ -1041,7 +1139,11 @@ function planCityCenterTacks(center) {
   }
   if (!chosen.length) return [];
   const scored = scoreCandidateSetCandidatesInTemporaryContext(center, chosen, false);
-  return scored.map((c) => ({ ...c, index: centerIndex, location: center, key: plotKey(center), distance: 0 }));
+  // Keep the Palace (the capital marker the user wants on center) unconditionally, but
+  // only keep additional city-center buildings if they actually contribute yield.
+  return scored
+    .filter((c) => c.tackType === "BUILDING_PALACE" || (c.score || 0) > 0)
+    .map((c) => ({ ...c, index: centerIndex, location: center, key: plotKey(center), distance: 0 }));
 }
 
 function getPlotIndex(location) {
@@ -1246,21 +1348,22 @@ function evaluateTackForPlot(location, center, plotIndex, entry, fallbackYields,
   // validate properly with the full plan loaded.
   if (!isolationValid && !hasYieldPotential(entry)) return null;
 
-  let yieldDetails, yieldScore, baseYieldFallback, resourceAdjacencyScore;
+  let yieldDetails, yieldScore, baseYieldFallback;
   if (isolationValid) {
     yieldDetails = getYieldDetailsInIsolation(location, entry.tackType);
     yieldScore = scoreYieldDetails(yieldDetails, fallbackYields, entry);
     baseYieldFallback = yieldScore.score === 0 ? getBaseYieldFallbackScore(entry.tackType, entry.yieldType) : { score: 0, matchingAmount: 0, totals: {} };
-    resourceAdjacencyScore = getResourceAdjacencyFallbackScore(location, entry.tackType, yieldDetails);
   } else {
     // Provisional score from base yield data — no DMT context available yet
     yieldDetails = {};
     const fallback = getBaseYieldFallbackScore(entry.tackType, entry.yieldType);
     yieldScore = { score: fallback.score, matchingAmount: fallback.matchingAmount };
     baseYieldFallback = { score: 0, matchingAmount: 0, totals: {} };
-    resourceAdjacencyScore = getResourceAdjacencyFallbackScore(location, entry.tackType, yieldDetails);
   }
-  const totalYieldScore = yieldScore.score + baseYieldFallback.score + resourceAdjacencyScore.score;
+  // Full adjacency potential (terrain/river/feature/resource/etc.), beyond whatever DMT
+  // already reported as unlocked — this is what drives buildings onto high-adjacency tiles.
+  const adjacencyScore = getAdjacencyContributionScore(location, entry.tackType, entry.yieldType, yieldDetails?.adjacencies);
+  const totalYieldScore = yieldScore.score + baseYieldFallback.score + adjacencyScore;
   // Never discard candidates with yield potential — many Civ VII buildings only produce
   // yields in plan context (adjacent quarters, resources, terrain). Isolation evaluation
   // underestimates them. Give them a minimal entry score so they reach the search phase
@@ -1386,13 +1489,13 @@ function scoreCandidateSetCandidatesInTemporaryContext(location, candidates, inc
       weight: getYieldWeight(candidate.yieldType)
     });
     const baseYieldFallback = yieldScore.score === 0 ? getBaseYieldFallbackScore(candidate.tackType, candidate.yieldType) : { score: 0, matchingAmount: 0, totals: {} };
-    const resourceAdjacencyScore = getResourceAdjacencyFallbackScore(location, candidate.tackType, yieldDetails);
-    const contextScore = yieldScore.score + baseYieldFallback.score + resourceAdjacencyScore.score;
+    const adjacencyScore = getAdjacencyContributionScore(location, candidate.tackType, candidate.yieldType, yieldDetails?.adjacencies);
+    const contextScore = yieldScore.score + baseYieldFallback.score + adjacencyScore;
     return {
       ...candidate,
       score: contextScore + (includeSyntheticScores ? (candidate.outgoingWonderScore || 0) + (candidate.plannedDistrictScore || 0) : 0),
       baseScore: contextScore,
-      matchingYieldAmount: yieldScore.matchingAmount + baseYieldFallback.matchingAmount + resourceAdjacencyScore.matchingAmount,
+      matchingYieldAmount: yieldScore.matchingAmount + baseYieldFallback.matchingAmount,
       baseYieldFallback,
       yieldDetails
     };
@@ -2429,7 +2532,8 @@ function refreshNow(immediate = false) {
   const selB = analysis.selected.filter((s) => s.classType === ConstructibleClassType.BUILDING).length;
   const selW = analysis.selected.filter((s) => s.classType === ConstructibleClassType.WONDER).length;
   const selI = analysis.selected.filter((s) => s.classType === ConstructibleClassType.IMPROVEMENT).length;
-  renderStatus("sel B" + selB + " W" + selW + " I" + selI + " | tiles " + plannedTileCount + "/" + candidateTileCount + " | score " + planScore.toFixed(1) + candidateText + actionText);
+  const adjTotal = analysis.selected.reduce((sum, s) => sum + safe(() => getStaticAdjacencyPotentialScore(s.location, s.tackType).score, 0), 0);
+  renderStatus("sel B" + selB + " W" + selW + " I" + selI + " | tiles " + plannedTileCount + "/" + candidateTileCount + " | adj " + adjTotal.toFixed(1) + " | score " + planScore.toFixed(1) + candidateText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
 
