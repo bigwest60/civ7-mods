@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.29-candidate-diag";
+const BUILD_VERSION = "1.2.30-define-context-key";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -198,6 +198,10 @@ function getEngineHoverPlot() {
 
 function plotKey(location) {
   return location ? String(location.x) + "," + String(location.y) : "";
+}
+
+function getGameContextCacheKey() {
+  return [getLocalPlayerID(), getCurrentAgeType()].join("~");
 }
 
 function getOwnedTackScopeKey() {
