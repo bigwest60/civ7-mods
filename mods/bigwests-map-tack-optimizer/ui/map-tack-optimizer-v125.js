@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.38-validate-trait-tacks";
+const BUILD_VERSION = "1.2.39-fix-trait-lookup";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -874,18 +874,22 @@ function getSpecificTackEntryPriority(entry) {
   return priority;
 }
 
+function getTraitTypeForConstructible(itemDef) {
+  // The Constructibles table does NOT have a TraitType field. Look it up in
+  // the source table (Buildings, Improvements, or Wonders).
+  const lookup = (table) => safe(() => GameInfo[table].lookup(itemDef.ConstructibleType), null);
+  for (const table of ["Buildings", "Improvements", "Wonders"]) {
+    const row = lookup(table);
+    if (row?.TraitType) return row.TraitType;
+  }
+  return null;
+}
+
 function isTraitLockedTackAvailable(itemDef) {
-  // A building/wonder/improvement with a TraitType that TraitModifier doesn't report
-  // as active might still be available to the current player (civ-specific replacements,
-  // age transitions, etc.). Validate on a sample tile to check.
-  if (!itemDef?.TraitType) return true; // no trait lock → always available
-  if (safe(() => TraitModifier.isTraitActive(itemDef.TraitType), false)) return true;
-  if (itemDef.TraitType === "TRAIT_LEADER_MINOR_CIV") return true;
-  // TraitModifier says it's not active, but the validator may disagree — check
-  // against a sample tile near 0,0. If DMT accepts it, the current player can build it.
-  const sampleX = 0, sampleY = 0;
-  const isValid = safe(() => MapTackValidator.isValid(sampleX, sampleY, itemDef.ConstructibleType, [itemDef.ConstructibleType]), null);
-  return Boolean(isValid && isValid.isValid && !isValid.preventPlacement);
+  const traitType = getTraitTypeForConstructible(itemDef);
+  if (!traitType) return true; // no trait lock → always available
+  if (traitType === "TRAIT_LEADER_MINOR_CIV") return true;
+  return safe(() => TraitModifier.isTraitActive(traitType), false);
 }
 
 function getSpecificTackEntries() {
@@ -931,6 +935,9 @@ function getSpecificTackEntries() {
   const capped = entries
     .sort((a, b) => getSpecificTackEntryPriority(b) - getSpecificTackEntryPriority(a) || Number(a.cost || 0) - Number(b.cost || 0) || a.tackType.localeCompare(b.tackType))
     .slice(0, MAX_SPECIFIC_TACK_ENTRIES);
+  DIAG.defsBldg = capped.filter((e) => e.classType === ConstructibleClassType.BUILDING).length;
+  DIAG.defsWonder = capped.filter((e) => e.classType === ConstructibleClassType.WONDER).length;
+  DIAG.defsImp = capped.filter((e) => e.classType === ConstructibleClassType.IMPROVEMENT).length;
   SPECIFIC_TACK_ENTRIES_CACHE.set(cacheKey, capped);
   return capped;
 }
@@ -2177,7 +2184,7 @@ function getShownAnalysisForCenter(center) {
   return getAnalysisForCenter(center);
 }
 
-const DIAG = { defs: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, noYieldRejects: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0 };
+const DIAG = { defs: 0, defsBldg: 0, defsWonder: 0, defsImp: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0 };
 
 function analyzeCity(center) {
   const tackDefs = safe(() => getSpecificTackEntries(), []);
@@ -2270,7 +2277,7 @@ function refreshNow(immediate = false) {
   const positiveTacks = getPositiveYieldTackCount(analysis.selected);
   const candidateTileCount = new Set(analysis.candidates.map((candidate) => candidate.key)).size;
   const candidateText = analysis.selected.length ? "" : " | cands " + analysis.candidates.length + " on " + candidateTileCount + " tiles";
-  renderStatus("d" + DIAG.defs + "/" + DIAG.totalRows + " age" + DIAG.ageFiltered + " ex" + DIAG.excludedFiltered + " cls" + DIAG.classFiltered + " yld" + DIAG.yieldFiltered + " | " + analysis.selected.length + " tacks score " + planScore.toFixed(1) + candidateText + actionText);
+  renderStatus("d" + DIAG.defs + " B" + DIAG.defsBldg + " W" + DIAG.defsWonder + " I" + DIAG.defsImp + " ex" + DIAG.excludedFiltered + " | " + analysis.selected.length + " tacks score " + planScore.toFixed(1) + candidateText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
 
