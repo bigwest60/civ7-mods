@@ -12,7 +12,7 @@ import { FocusManager } from "/core/ui-next/services/focus-manager.js";
 import { InterfaceMode, InterfaceModeChangedEventName } from "/core/ui/interface-modes/interface-modes.js";
 
 const MOD_ID = "bigwests-map-tack-optimizer";
-const BUILD_VERSION = "1.2.53-urban-quarters";
+const BUILD_VERSION = "1.2.54-cc-diag-resource-cost";
 const INPUT_TOGGLE = "bigwests-map-tack-optimizer-toggle";
 const HOTKEY_EVENT = "hotkey-" + INPUT_TOGGLE;
 const DOCK_SLOT_ID = "panel-sub-system-dock-mod-slot";
@@ -35,6 +35,7 @@ const MAX_CLASS_SEARCH_CANDIDATES_PER_TILE = 24;
 // rather than sprawling single buildings across many tiles. Forming a quarter adds a bonus,
 // and completing a (civ) unique quarter adds a much larger one.
 const URBAN_TILE_COST = 5;
+const RESOURCE_RURAL_COST = 6;
 const QUARTER_FORMATION_BONUS = 2;
 const UNIQUE_QUARTER_FORMATION_BONUS = 12;
 
@@ -1424,18 +1425,21 @@ function candidateSetTieBreakScore(candidates) {
 // urbanizing the tile. Rural/empty tiles (no building or wonder) carry no cost. Summed across
 // the whole plan this makes two-building quarters strictly better than the same two buildings
 // spread onto two separate tiles, so the search consolidates instead of sprawling.
-function getUrbanTileAdjustment(candidates) {
+function getUrbanTileAdjustment(location, candidates) {
   if (!candidates.some((candidate) => isSinglePlacementSpecificTack(candidate))) return 0;
   const quarterType = getPlannedQuarterType(candidates.map((candidate) => candidate.tackType));
   let bonus = 0;
   if (quarterType != null && quarterType !== QuarterType.NO_QUARTER) {
     bonus = quarterType === QuarterType.NORMAL_QUARTER ? QUARTER_FORMATION_BONUS : UNIQUE_QUARTER_FORMATION_BONUS;
   }
-  return bonus - URBAN_TILE_COST;
+  // Preserve strong rural tiles: urbanizing a resource tile forgoes its resource yields, so it
+  // costs more. The optimizer should keep resource tiles rural and build districts on weaker tiles.
+  const tileCost = URBAN_TILE_COST + (location && hasResource(location) ? RESOURCE_RURAL_COST : 0);
+  return bonus - tileCost;
 }
 
 function getFullPlanUrbanAdjustment(selected) {
-  return groupSelectedByPlot(selected).reduce((sum, group) => sum + getUrbanTileAdjustment(group.items), 0);
+  return groupSelectedByPlot(selected).reduce((sum, group) => sum + getUrbanTileAdjustment(group.location, group.items), 0);
 }
 
 function isBetterCandidateSet(candidates, best) {
@@ -1535,7 +1539,7 @@ function makeCandidateSetOption(location, candidates) {
   const scoredCandidates = scoreCandidateSetCandidatesInTemporaryContext(location, candidates);
   return {
     candidates: scoredCandidates,
-    score: candidateSetScore(scoredCandidates) + getUrbanTileAdjustment(scoredCandidates),
+    score: candidateSetScore(scoredCandidates) + getUrbanTileAdjustment(location, scoredCandidates),
     tieBreakScore: candidateSetTieBreakScore(scoredCandidates),
     cityUniqueTypes: getCandidateSetCityUniqueTypes(scoredCandidates),
     key: getCandidateSetKey(scoredCandidates)
@@ -1652,7 +1656,7 @@ function makeCandidateSetOptionInPlanContext(center, contextGroups, location, ca
   const scoredCandidates = scoreCandidateSetCandidatesInFullPlanContext(center, contextGroups, location, candidates);
   return {
     candidates: scoredCandidates,
-    score: candidateSetScore(scoredCandidates) + getUrbanTileAdjustment(scoredCandidates),
+    score: candidateSetScore(scoredCandidates) + getUrbanTileAdjustment(location, scoredCandidates),
     tieBreakScore: candidateSetTieBreakScore(scoredCandidates),
     cityUniqueTypes: getCandidateSetCityUniqueTypes(scoredCandidates),
     key: getCandidateSetKey(scoredCandidates)
@@ -2517,7 +2521,7 @@ function getShownAnalysisForCenter(center) {
   return getAnalysisForCenter(center);
 }
 
-const DIAG = { defs: 0, defsBldg: 0, defsWonder: 0, defsImp: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0, fillEmpty: 0, fillWithImpCand: 0, fillValid: 0, fillBestScore: 0, fillPlaced: 0, watch: "", topUnsel: "", quarters: "" };
+const DIAG = { defs: 0, defsBldg: 0, defsWonder: 0, defsImp: 0, plotCandidates: 0, contextValidCandidates: 0, isolationValidCandidates: 0, totalRows: 0, ageFiltered: 0, excludedFiltered: 0, classFiltered: 0, yieldFiltered: 0, fillEmpty: 0, fillWithImpCand: 0, fillValid: 0, fillBestScore: 0, fillPlaced: 0, watch: "", topUnsel: "", quarters: "", cc: "" };
 
 function analyzeCity(center) {
   const tackDefs = safe(() => getSpecificTackEntries(), []);
@@ -2598,6 +2602,18 @@ function analyzeCity(center) {
   }
   DIAG.quarters = "q" + quarterTiles + " uq" + uniqueQuarters + " solo" + singleBuildingTiles;
 
+  const ccFound = [];
+  const cacheMap = safe(() => MapTackStore?.cacheMap, null) || {};
+  for (const key of Object.keys(cacheMap)) {
+    const list = cacheMap[key];
+    if (!Array.isArray(list)) continue;
+    for (const tack of list) {
+      const isCC = tack?.type === CITY_CENTER_TACK_TYPE || safe(() => MapTackUtils.isCityCenter(tack?.type), false);
+      if (isCC) ccFound.push(key + ":" + String(tack?.type || "?").replace("BUILDING_", ""));
+    }
+  }
+  DIAG.cc = ccFound.length ? ccFound.slice(0, 5).join(",") : "none";
+
   return { radiusPlotIndexes, candidates, selected };
 }
 
@@ -2654,7 +2670,7 @@ function refreshNow(immediate = false) {
   const adjTotal = analysis.selected.reduce((sum, s) => sum + safe(() => getStaticAdjacencyPotentialScore(s.location, s.tackType).score, 0), 0);
   const palaceCount = analysis.selected.filter((s) => s.tackType === "BUILDING_PALACE").length;
   const fillText = " | fill e" + DIAG.fillEmpty + " ic" + DIAG.fillWithImpCand + " v" + DIAG.fillValid + " bs" + DIAG.fillBestScore.toFixed(1) + " p" + DIAG.fillPlaced;
-  const watchText = " | " + DIAG.quarters + " | " + DIAG.watch + " | top " + DIAG.topUnsel;
+  const watchText = " | " + DIAG.quarters + " | cc " + DIAG.cc + " | " + DIAG.watch + " | top " + DIAG.topUnsel;
   renderStatus("sel B" + selB + " W" + selW + " I" + selI + " pal" + palaceCount + " | tiles " + plannedTileCount + "/" + candidateTileCount + " | adj " + adjTotal.toFixed(1) + " | score " + planScore.toFixed(1) + fillText + watchText + candidateText + actionText);
   renderList(center, analysis.selected);
   updatePlaceButtonState();
