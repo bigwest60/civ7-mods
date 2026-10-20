@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod id="bigwests-victory-watch" version="1" xmlns="ModInfo">
+  <Properties>
+    <Name>BigWest's Victory Watch</Name>
+    <Description>Exploration Legacy Path disruption and Modern victory deterrence: step-by-step plans, age-appropriate espionage, sanctions, legal war options, and visible city candidates.</Description>
+    <Authors>BigWest</Authors>
+    <Package>Mod</Package>
+    <AffectsSavedGames>0</AffectsSavedGames>
+    <Version>1.2</Version>
+    <LastUpdated>2026-10-20</LastUpdated>
+  </Properties>
+  <Dependencies>
+    <Mod id="base-standard" title="LOC_MODULE_BASE_STANDARD_NAME" />
+  </Dependencies>
+  <ActionCriteria>
+    <Criteria id="always"><AlwaysMet /></Criteria>
+  </ActionCriteria>
+  <ActionGroups>
+    <ActionGroup id="bigwests-victory-watch-ui" scope="game" criteria="always">
+      <Properties><LoadOrder>120</LoadOrder></Properties>
+      <Actions>
+        <UIScripts>
+          <Item>ui/victory-watch.js</Item>
+        </UIScripts>
+        <ImportFiles>
+          <Item>ui/victory-watch-model.js</Item>
+          <Item>ui/victory-watch-diplomacy.js</Item>
+          <Item>ui/victory-watch.css</Item>
+          <Item>ui/victory-watch.html</Item>
+        </ImportFiles>
+        <UpdateText><Item>text/loc.sql</Item></UpdateText>
+      </Actions>
+    </ActionGroup>
+  </ActionGroups>
+</Mod>

@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Mod id="bigwests-map-tack-optimizer" version="31" xmlns="ModInfo">
+<Mod id="bigwests-map-tack-optimizer" version="290" xmlns="ModInfo">
   <Properties>
     <Name>BigWest's Map Tack Optimizer</Name>
     <Description>Shows a city radius preview and places Detailed Map Tacks recommendations from the hovered city center.</Description>
     <Authors>BigWest</Authors>
     <Package>Mod</Package>
     <AffectsSavedGames>0</AffectsSavedGames>
-    <Version>1.2.46-adjacency-potential</Version>
-    <LastUpdated>2026-06-05</LastUpdated>
+    <Version>1.2.291-panel-ux</Version>
+    <LastUpdated>2026-06-06</LastUpdated>
   </Properties>
   <Dependencies>
     <Mod id="base-standard" title="LOC_MODULE_BASE_STANDARD_NAME" />
@@ -36,7 +36,7 @@
       </Properties>
       <Actions>
         <UIScripts>
-          <Item>ui/map-tack-optimizer-hotkey-manager.js</Item>
+          <Item>ui/input/map-tack-optimizer-hotkey-manager.js</Item>
           <Item>ui/map-tack-optimizer-v125.js</Item>
         </UIScripts>
         <UpdateText>

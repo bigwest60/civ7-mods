@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod id="bigwests-memento-enabler" version="1" xmlns="ModInfo">
+  <Properties>
+    <Name>BigWest's Memento Enabler</Name>
+    <Description>Unlocks every memento and every memento slot, and removes the UI-level blocking that hides or locks mementos.</Description>
+    <Authors>BigWest</Authors>
+    <Package>Mod</Package>
+    <AffectsSavedGames>0</AffectsSavedGames>
+    <Version>1.0</Version>
+    <LastUpdated>2026-09-15</LastUpdated>
+  </Properties>
+  <Dependencies>
+    <Mod id="base-standard" title="LOC_MODULE_BASE_STANDARD_NAME" />
+  </Dependencies>
+  <References />
+  <ActionCriteria>
+    <Criteria id="always">
+      <AlwaysMet />
+    </Criteria>
+  </ActionCriteria>
+  <ActionGroups>
+    <ActionGroup id="bigwests-memento-enabler-shell" scope="shell" criteria="always">
+      <Properties>
+        <LoadOrder>120</LoadOrder>
+      </Properties>
+      <Actions>
+        <UIScripts>
+          <Item>ui/memento-enabler.js</Item>
+        </UIScripts>
+        <UpdateText>
+          <Item>text/loc.sql</Item>
+        </UpdateText>
+      </Actions>
+    </ActionGroup>
+    <ActionGroup id="bigwests-memento-enabler-game" scope="game" criteria="always">
+      <Properties>
+        <LoadOrder>120</LoadOrder>
+      </Properties>
+      <Actions>
+        <UIScripts>
+          <Item>ui/memento-enabler.js</Item>
+        </UIScripts>
+        <UpdateText>
+          <Item>text/loc.sql</Item>
+        </UpdateText>
+      </Actions>
+    </ActionGroup>
+  </ActionGroups>
+</Mod>

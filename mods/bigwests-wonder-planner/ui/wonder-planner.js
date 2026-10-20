@@ -86,6 +86,7 @@
     selectedWonderType: "",
     activeTab: "plan",
     lastRejections: [],
+    pendingScoringWeights: {},
     weightDebounceTimer: null
   };
 
@@ -135,6 +136,9 @@
   }
 
   function resetScoringWeights() {
+    if (state.weightDebounceTimer != null) clearTimeout(state.weightDebounceTimer);
+    state.weightDebounceTimer = null;
+    state.pendingScoringWeights = {};
     state.scoringWeights = globalThis.BigWestsWonderPlannerScoring.resetWeights();
     localStorage.removeItem(WEIGHTS_STORAGE_KEY);
     if (state.analysis) refreshNow(true);
@@ -1326,13 +1330,13 @@
     }
 
     const plotScores = new Map([...plotMap.entries()].map(([key, plot]) => [key, plot.scoreInfo]));
-    const rankedWonders = globalThis.BigWestsWonderPlannerScoring.rankWonderPlots(rawWonders, plotScores);
+    const rankableWonders = rawWonders.map(wonder => existingWonderTypes.has(wonder.type) ? { ...wonder, alreadyBuilt: true } : wonder);
+    const rankedWonders = globalThis.BigWestsWonderPlannerScoring.rankWonderPlots(rankableWonders, plotScores);
     for (const wonder of rankedWonders) {
-      if (existingWonderTypes.has(wonder.type)) wonder.alreadyBuilt = true;
       wonder.scoredPlots = wonder.scoredPlots.map(plot => ({ ...plot, ...(plotMap.get(plot.key) || {}) }));
       wonder.bestPlot = wonder.bestPlot?.key
         ? (wonder.scoredPlots.find(plot => plot.key === wonder.bestPlot.key) || wonder.bestPlot)
-        : (wonder.scoredPlots[0] || null);
+        : null;
     }
 
     return {
@@ -1415,11 +1419,13 @@
 
       slider.addEventListener("input", () => {
         output.textContent = String(slider.value);
+        state.pendingScoringWeights = { ...state.pendingScoringWeights, [yieldType]: Number(slider.value) };
         if (state.weightDebounceTimer != null) clearTimeout(state.weightDebounceTimer);
         state.weightDebounceTimer = setTimeout(() => {
+          const pendingScoringWeights = state.pendingScoringWeights;
           state.weightDebounceTimer = null;
-          const next = { ...state.scoringWeights, [yieldType]: Number(slider.value) };
-          setScoringWeights(next);
+          state.pendingScoringWeights = {};
+          setScoringWeights({ ...state.scoringWeights, ...pendingScoringWeights });
         }, 125);
       });
 

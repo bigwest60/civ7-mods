@@ -17,9 +17,9 @@
   }
 
   function parseFailureReason(result = {}) {
-    if (result.Success) return "";
     if (result.InQueue) return "Already in construction queue";
     if (result.InsufficientFunds) return "Insufficient resources";
+    if (result.Success) return "";
     if (result?.FailureReason) return String(result.FailureReason);
     if (result?.FailureReasonText) return String(result.FailureReasonText);
     if (result?.Error) return String(result.Error);

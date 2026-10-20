@@ -1,0 +1,608 @@
+.vw-screen {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    pointer-events: auto;
+    color: #e7e0d0;
+    font-family: var(--font-body);
+    font-size: 1rem;
+    line-height: 1.4;
+}
+
+.vw-frame {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    width: 90%;
+    max-width: 92rem;
+    height: 88%;
+    padding: 1.4rem 1.8rem 1rem;
+    background-color: #121b28;
+    border: 1px solid #82785f;
+}
+
+.vw-heading,
+.vw-toolbar,
+.vw-goals,
+.vw-row-heading,
+.vw-target-heading {
+    display: flex;
+    align-items: center;
+}
+
+.vw-heading,
+.vw-toolbar,
+.vw-row-heading,
+.vw-target-heading {
+    justify-content: space-between;
+}
+
+.vw-title {
+    color: #e9d395;
+    font-family: var(--font-title);
+    font-size: 1.8rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.vw-heading {
+    flex-shrink: 0;
+}
+
+.vw-subtitle {
+    margin-top: 0.2rem;
+    color: #b9b5ac;
+    font-size: 0.95rem;
+}
+
+.vw-close {
+    position: relative;
+    margin-left: 1rem;
+}
+
+.vw-toolbar {
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    margin-top: 0.9rem;
+    padding: 0.65rem 0;
+    border-top: 1px solid #454a52;
+    border-bottom: 1px solid #454a52;
+}
+
+.vw-goals {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.vw-goal-label {
+    margin-right: 0.55rem;
+    color: #b9b5ac;
+}
+
+.vw-frame fxs-button {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+    min-height: 2.35rem;
+    padding: 0.45rem 0.9rem;
+    border: 1px solid #6c6555;
+    background-color: #1d2939;
+    color: #e7e0d0;
+    font-family: var(--font-body);
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.2;
+    letter-spacing: normal;
+    text-transform: none;
+    text-shadow: none;
+    white-space: nowrap;
+}
+
+.vw-frame fxs-button > div:last-child {
+    flex: 0 0 auto;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.vw-frame fxs-button .fxs-button__bg {
+    display: none;
+}
+
+.vw-frame fxs-button:hover,
+.vw-frame fxs-button:focus {
+    border-color: #e9d395;
+    background-color: #2e3c50;
+    color: #fff1c4;
+}
+
+.vw-frame fxs-button:focus {
+    outline: 2px solid #e9d395;
+    outline-offset: 2px;
+}
+
+.vw-frame fxs-button:active,
+.vw-frame fxs-button.pressed {
+    background-color: #3d4d62;
+}
+
+.vw-frame fxs-button.disabled,
+.vw-frame fxs-button[disabled="true"] {
+    border-color: #535a64;
+    background-color: #202936;
+    color: #9cabbc;
+}
+
+.vw-frame .vw-goals .vw-selected {
+    border-color: #d9bf7c;
+    background-color: #d9bf7c;
+    color: #141e2c;
+    font-weight: 700;
+}
+
+.vw-frame .vw-goals .vw-selected:hover,
+.vw-frame .vw-goals .vw-selected:focus {
+    background-color: #efdaa0;
+}
+
+.vw-frame .vw-refresh {
+    margin-left: 0.8rem;
+    background-color: transparent;
+}
+
+.vw-own {
+    flex-shrink: 0;
+    margin-top: 0.55rem;
+    color: #e9d395;
+    font-size: 1.05rem;
+}
+
+.vw-status {
+    flex-shrink: 0;
+    margin-top: 0.3rem;
+    margin-bottom: 0.25rem;
+    color: #c8c1b2;
+    font-size: 0.92rem;
+}
+
+.vw-scroll {
+    flex: 1 1 0;
+    width: 100%;
+    min-height: 0;
+}
+
+.vw-list {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+}
+
+.vw-rival {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 1rem 0.8rem;
+    border-top: 1px solid #3d4857;
+}
+
+.vw-rival:nth-child(even) {
+    background-color: #172230;
+}
+
+.vw-rival.vw-active {
+    background-color: #2d2828;
+}
+
+.vw-row-heading {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+}
+
+.vw-identity {
+    display: flex;
+    align-items: center;
+    flex: 1 1 25rem;
+    min-width: 0;
+}
+
+.vw-path-icon {
+    flex: 0 0 auto;
+    width: 2.6rem;
+    height: 2.6rem;
+    margin-right: 0.65rem;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: contain;
+}
+
+.vw-name-group {
+    min-width: 0;
+}
+
+.vw-name {
+    color: #f1eadb;
+    font-family: var(--font-title);
+    font-size: 1.16rem;
+}
+
+.vw-identity-meta {
+    color: #bdc7d4;
+    font-size: 0.9rem;
+}
+
+.vw-urgency {
+    padding: 0.3rem 0.65rem;
+    background-color: #273141;
+    color: #dfd2ac;
+    font-size: 0.93rem;
+    white-space: nowrap;
+}
+
+.vw-active .vw-urgency {
+    background-color: #50352a;
+    color: #ffc09e;
+    font-weight: 700;
+}
+
+.vw-progress {
+    width: 100%;
+    margin-top: 0.55rem;
+    color: #bdc7d4;
+    font-size: 0.94rem;
+}
+
+.vw-race {
+    margin-top: 0.4rem;
+    color: #dfc77f;
+}
+
+.vw-action {
+    margin-top: 0.55rem;
+}
+
+.vw-caution {
+    margin-top: 0.35rem;
+    color: #c8c1b2;
+}
+
+.vw-target {
+    margin-top: 0.65rem;
+    padding: 0.55rem 0 0.3rem 0.9rem;
+    border-top: 1px solid #484a4b;
+}
+
+.vw-target-heading {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.vw-target-name {
+    font-size: 1rem;
+}
+
+.vw-evidence {
+    margin-top: 0.2rem;
+    color: #c8c1b2;
+    font-size: 0.95rem;
+}
+
+.vw-target fxs-button {
+    margin: 0.2rem 0 0.2rem 0.6rem;
+}
+
+.vw-footer {
+    flex-shrink: 0;
+    margin-top: 0.55rem;
+    color: #aaa69e;
+    font-size: 0.86rem;
+}
+
+.vw-empty {
+    padding: 1.5rem 0;
+    color: #c8c1b2;
+}
+
+.vw-error {
+    color: #ffc09e;
+}
+
+.vw-plan {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    margin: 0.6rem 0 1rem;
+    padding: 1rem 1.1rem;
+    background-color: #202d3e;
+    border-top: 2px solid #c4aa68;
+}
+
+.vw-plan > .vw-target-heading {
+    width: 100%;
+}
+
+.vw-plan-title {
+    color: #e9d395;
+    font-family: var(--font-title);
+    font-size: 1rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.vw-plan-objective {
+    width: 100%;
+    margin-top: 0.2rem;
+    color: #f1eadb;
+    font-size: 1.3rem;
+}
+
+.vw-plan > .vw-evidence {
+    width: 100%;
+}
+
+.vw-plan-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.vw-operation {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    margin-top: 1rem;
+}
+
+.vw-section-title {
+    margin-top: 0.8rem;
+    margin-bottom: 0.35rem;
+    color: #f1eadb;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+
+.vw-operation-step {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    margin-top: 0.8rem;
+    padding-top: 0.8rem;
+    border-top: 1px solid #465366;
+}
+
+.vw-operation-copy {
+    flex: 2 1 30rem;
+    min-width: 0;
+    max-width: 72ch;
+    margin-right: 1.5rem;
+}
+
+.vw-how {
+    display: flex;
+    flex-direction: column;
+    margin-top: 0.45rem;
+}
+
+.vw-how-label {
+    color: #e9d395;
+    font-size: 0.93rem;
+    font-weight: 700;
+}
+
+.vw-how-item {
+    display: flex;
+    align-items: flex-start;
+    margin-top: 0.3rem;
+    color: #f1eadb;
+}
+
+.vw-how-letter {
+    flex-shrink: 0;
+    width: 1.6rem;
+    color: #e9d395;
+    font-weight: 700;
+}
+
+.vw-how-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.vw-why {
+    margin-top: 0.45rem;
+    color: #aeb7c2;
+    font-size: 0.9rem;
+}
+
+.vw-step-check {
+    flex: 1 1 16rem;
+    max-width: 35ch;
+    margin-top: 0.3rem;
+    color: #c6cfda;
+}
+
+.vw-check-label {
+    color: #e9d395;
+    font-size: 0.93rem;
+    font-weight: 700;
+}
+
+.vw-option {
+    margin-top: 0.8rem;
+    padding-top: 0.8rem;
+    border-top: 1px solid #465366;
+}
+
+.vw-option-name {
+    color: #f1eadb;
+    font-weight: 700;
+}
+
+.vw-option-state {
+    color: #bdc7d4;
+    font-size: 0.95rem;
+}
+
+.vw-option-state.vw-usable {
+    color: #b8dbbd;
+}
+
+.vw-option-facts {
+    margin-top: 0.3rem;
+    color: #dfd2ac;
+    font-size: 0.95rem;
+}
+
+.vw-option-timing {
+    margin-top: 0.3rem;
+    font-size: 0.95rem;
+}
+
+.vw-step {
+    box-sizing: border-box;
+    display: flex;
+    flex: 1 1 30%;
+    align-items: flex-start;
+    margin-top: 1rem;
+    padding: 0 0.8rem;
+}
+
+.vw-step-number {
+    flex-shrink: 0;
+    width: 1.7rem;
+    color: #e9d395;
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.vw-step-content {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.vw-step-title {
+    color: #e9d395;
+    font-size: 0.94rem;
+    font-weight: 700;
+}
+
+.vw-step .vw-evidence {
+    color: #c6cfda;
+    font-size: 0.95rem;
+}
+
+.vw-next {
+    flex: 1 1 26rem;
+    margin: 0.6rem 1rem 0 0;
+    color: #e9d395;
+}
+
+.vw-details {
+    width: 100%;
+    flex-direction: column;
+    margin-top: 0.35rem;
+}
+
+.vw-row-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+}
+
+.vw-frame .vw-row-controls fxs-button {
+    min-height: 2.15rem;
+    padding: 0.35rem 0.75rem;
+    background-color: transparent;
+    color: #e9d395;
+    font-size: 0.95rem;
+}
+
+.vw-frame .vw-row-controls fxs-button:hover,
+.vw-frame .vw-row-controls fxs-button:focus {
+    background-color: #2e3c50;
+}
+
+.vw-list .vw-evidence,
+.vw-list .vw-caution {
+    max-width: 74rem;
+}
+
+@media (min-width: 1200px) {
+    .vw-step {
+        flex-basis: 30%;
+    }
+
+    .vw-step + .vw-step {
+        border-left: 1px solid #535861;
+    }
+}
+
+@media (max-width: 1000px) {
+    .vw-frame {
+        width: 96%;
+        height: 94%;
+        padding: 0.9rem 1rem 0.75rem;
+    }
+
+    .vw-title {
+        font-size: 1.4rem;
+    }
+
+    .vw-name {
+        font-size: 1.1rem;
+    }
+
+    .vw-plan {
+        padding: 0.65rem 0.75rem;
+    }
+}
+
+@media (max-width: 700px) {
+    .vw-frame {
+        width: 99%;
+        height: 97%;
+        padding: 0.65rem;
+    }
+
+    .vw-title {
+        font-size: 1.2rem;
+    }
+
+    .vw-subtitle {
+        font-size: 0.88rem;
+    }
+
+    .vw-goals {
+        flex-basis: 100%;
+    }
+
+    .vw-frame .vw-refresh {
+        margin: 0.5rem 0 0 auto;
+    }
+
+    .vw-step {
+        flex-basis: 100%;
+        padding: 0;
+    }
+
+    .vw-identity {
+        flex-basis: 100%;
+    }
+
+    .vw-step-check {
+        flex-basis: 100%;
+        max-width: none;
+        margin: 0.65rem 0 0 1.7rem;
+    }
+
+    .vw-operation-copy {
+        flex-basis: calc(100% - 1.7rem);
+        margin-right: 0;
+    }
+}

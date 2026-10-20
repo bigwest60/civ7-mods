@@ -13,3 +13,7 @@ Local source-of-truth workspace for Civilization VII mods patched or maintained 
 
 - mods/bigwests-wonder-screen: imported from the live Civ VII Mods folder
 - mods/bigwests-resource-screen: imported from Steam Workshop item 3570879406
+
+## Local Mods
+
+- [BigWest's Victory Watch](mods/bigwests-victory-watch/README.md): Exploration Legacy Path disruption and Modern victory deterrence, with step-by-step plans, age-appropriate espionage, sanctions, war eligibility, and visible targets for all four paths.
