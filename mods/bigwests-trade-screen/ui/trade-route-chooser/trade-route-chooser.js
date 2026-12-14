@@ -6,7 +6,8 @@ import { InterfaceMode } from '../../../core/ui/interface-modes/interface-modes.
 import LensManager from '../../../core/ui/lenses/lens-manager.js';
 import NavTray from '../../../core/ui/navigation-tray/model-navigation-tray.js';
 import Panel from '../../../core/ui/panel-support.js';
-import { HideMiniMapEvent } from '../mini-map/panel-mini-map.js';
+import { HideMiniMapEvent } from '../mini-map/minimap-support.js';
+import { NarrativePopupManager } from '../narrative-event/narrative-popup-manager.js';
 import { TradeRoutesModel, getResourceTypeIcon } from './trade-routes-model.js';
 import { UnitFlagManager } from '../unit-flags/unit-flag-manager.js';
 import WorldInput from '../world-input/world-input.js';
@@ -1390,9 +1391,10 @@ class TradeRouteChooser extends Panel {
 Controls.define("trade-route-chooser", {
     createInstance: TradeRouteChooser,
     description: "Select and get info on trade routes.",
-    classNames: ["trade-route-chooser"],
+    classNames: ["trade-route-chooser", "top-12"],
     styles: [styles],
     tabIndex: -1
 });
+NarrativePopupManager.addIgnoredPanelClass("trade-route-chooser");
 
 //# sourceMappingURL=trade-route-chooser.js.map
