@@ -200,7 +200,6 @@ class TradeRouteChooser extends Panel {
         filterControlRow.classList.add("flex", "flex-row", "mx-4", "mb-4");
         filterControlRow.style.alignItems = "center";
         filterControlRow.style.justifyContent = "space-between";
-        filterControlRow.style.width = "calc(100% - 2rem)";
         this.frame.appendChild(filterControlRow);
 
         this.allFilterContainer = document.createElement("div");
