@@ -19,6 +19,117 @@ GameInfo.Resources.forEach(i => {
     resourceTableMap.set(i.ResourceType, i)
 })
 
+const BW_COLORS = Object.freeze({
+    GOOD: "#8fd16b",
+    MUTED: "#b5b5b5",
+    TEXT_STRONG: "#ffffff",
+    TICK: "#1d2433",
+    OWNED: "rgb(113, 255, 77)",
+    NEW_BG: "#f2c75c",
+    ENROUTE_BG: "#5d5230"
+});
+
+// "Show N on the way" / "Show N out of range": kept for the rest of the game session (not saved across game restarts).
+const NEW_FILTER_KEY = "BW_NEW_RESOURCE";
+
+const showToggleState = { showEnRoute: false, showOutOfRange: false };
+
+const LOG_PREFIX = "[BigWestTradeScreen]";
+const warned = new Set();
+function warnOnce(key, error) {
+    if (warned.has(key)) {
+        return;
+    }
+    warned.add(key);
+    console.warn(`${LOG_PREFIX} ${key}: ${error}`);
+}
+
+/** A stable key of a game city id ({ owner, id, type }); "" for a missing or invalid id. */
+function cityKey(id) {
+    if (!id || typeof id.owner !== "number" || typeof id.id !== "number" || id.owner < 0 || id.id < 0) {
+        return "";
+    }
+    return `${id.owner}:${id.id}`;
+}
+
+function resourceTypesOf(items, into) {
+    for (const item of items ?? []) {
+        const type = GameInfo.Resources.lookup(item?.uniqueResource?.resource)?.ResourceType;
+        if (type) {
+            into.add(type);
+        }
+    }
+}
+
+/** Resource types the local player owns: the player's list plus what each city has assigned. */
+function readOwnedResources() {
+    const owned = new Set();
+    try {
+        const player = Players.get(GameContext.localPlayerID);
+        try {
+            resourceTypesOf(player?.Resources?.getResources(), owned);
+        } catch (error) {
+            warnOnce("player resources unreadable", error);
+        }
+        try {
+            for (const city of player?.Cities?.getCities() ?? []) {
+                resourceTypesOf(city?.Resources?.getAssignedResources(), owned);
+            }
+        } catch (error) {
+            warnOnce("city resources unreadable", error);
+        }
+    } catch (error) {
+        warnOnce("no local player", error);
+    }
+    return owned;
+}
+
+/**
+ * The player's merchants that already have a destination, grouped by the city they walk to:
+ * Map(cityKey -> { count, turns }), turns = fewest turns left (null when unknown).
+ */
+function readMerchantsEnRoute() {
+    const byCity = new Map();
+    try {
+        const units = Players.get(GameContext.localPlayerID)?.Units?.getUnits() ?? [];
+        for (const unit of units) {
+            try {
+                if (!GameInfo.Units.lookup(unit.type)?.MakeTradeRoute) {
+                    continue;
+                }
+                const destination = Units.getQueuedOperationDestination(unit.id);
+                if (!destination) {
+                    continue;
+                }
+                const key = cityKey(GameplayMap.getOwningCityFromXY(destination.x, destination.y));
+                if (!key) {
+                    continue;
+                }
+                let turns = null;
+                try {
+                    const turnList = Units.getPathTo(unit.id, destination)?.turns;
+                    if (turnList && turnList.length) {
+                        turns = turnList[turnList.length - 1];
+                    }
+                } catch (error) {
+                    warnOnce("merchant path unreadable", error);
+                }
+                const entry = byCity.get(key) ?? { count: 0, turns: null };
+                entry.count += 1;
+                if (Number.isFinite(turns) && turns > 0 && (entry.turns === null || turns < entry.turns)) {
+                    entry.turns = turns;
+                }
+                byCity.set(key, entry);
+            } catch (error) {
+                warnOnce("merchant unreadable", error);
+            }
+        }
+    } catch (error) {
+        warnOnce("merchants unreadable", error);
+    }
+    return byCity;
+}
+
 class TradeRouteChooser extends Panel {
     static _activeChooser;
     tradeRoutes;
@@ -47,7 +158,6 @@ class TradeRouteChooser extends Panel {
     constructor(root) {
         super(root);
         const defaultSortMode = "LOC_TRADE_LENS_SORT_BY_YIELD";
-        this.failsAtBottom = true
         this.leaderTracker = this.onSwitchLeaderActivate.bind(this);
         this.resourceTracker = this.onSwitchResourceActivate.bind(this);
         this.yieldTracker = this.onSwitchYieldActivate.bind(this);
@@ -63,6 +173,8 @@ class TradeRouteChooser extends Panel {
         this.activeDeviceTypeListener = this.updateInputDeviceType.bind(this);
         this.engineInputListener = this.onEngineInput.bind(this);
         this.subsystemFrameCloseListener = () => this.close();
+        this.ownedResources = readOwnedResources();
+        this.merchantsEnRoute = readMerchantsEnRoute();
         this.tradeRoutes = TradeRoutesModel.getProjectedTradeRoutes().map((route) => ({
             route,
             element: this.createTradeRouteChooserItem(route)
@@ -108,6 +220,8 @@ class TradeRouteChooser extends Panel {
           NavTray.removeGenericSelect();
         });
         filterControlRow.appendChild(this.sortOrder);
+
+        this.setupShowToggles(this.frame);
 
         this.setupResourceSelector(this.frame)
         this.setupLeaderSelector(this.frame)
@@ -400,8 +514,8 @@ class TradeRouteChooser extends Panel {
             }
             return this.getPayloadCount(b.route) - this.getPayloadCount(a.route);
         }
-        const aYieldCount = this.getRouteYieldCount(a.route, this.yieldSortBy);
-        const bYieldCount = this.getRouteYieldCount(b.route, this.yieldSortBy);
+        const aYieldCount = this.yieldSortBy === NEW_FILTER_KEY ? this.getNewResourceCount(a.route) : this.getRouteYieldCount(a.route, this.yieldSortBy);
+        const bYieldCount = this.yieldSortBy === NEW_FILTER_KEY ? this.getNewResourceCount(b.route) : this.getRouteYieldCount(b.route, this.yieldSortBy);
         const resourceComparison = bYieldCount - aYieldCount;
 
         if (resourceComparison === 0) {
@@ -603,9 +717,10 @@ class TradeRouteChooser extends Panel {
             this.tradeRoutes.sort((a, b) => this.yieldSort(a, b));
         }
         this.routesListEl.innerHTML = "";
+        const hiddenRoutes = this.getHiddenRoutes();
         let selectedRouteStillVisible = false;
         for (const route of this.tradeRoutes) {
-            if (!route.element || !this.routeMatchesActiveFilter(route.route)) {
+            if (!route.element || hiddenRoutes.has(route.route) || !this.routeMatchesActiveFilter(route.route)) {
                 continue;
             }
             if (route.route === this.selectedRoute) {
@@ -623,6 +738,198 @@ class TradeRouteChooser extends Panel {
         }
     }
 
+    /** Distinct resource types on the route that the empire does not own yet. */
+    getNewResourceCount(route) {
+        const types = new Set();
+        for (const payload of route?.importPayloads ?? []) {
+            if (payload?.ResourceType && !this.ownedResources.has(payload.ResourceType)) {
+                types.add(payload.ResourceType);
+            }
+        }
+        return types.size;
+    }
+
+    /** The "NEW" chip of the yield row: routes that bring at least one resource the empire lacks, most new first. */
+    createNewResourceFilterChip() {
+        const selectionElement = document.createElement("fxs-chooser-item");
+        selectionElement.setAttribute("select-on-focus", "true");
+        selectionElement.setAttribute("show-frame-on-hover", "false");
+        selectionElement.setAttribute("data-audio-group-ref", "audio-trade-route-chooser");
+        selectionElement.setAttribute("data-icon-id", NEW_FILTER_KEY);
+        selectionElement.setAttribute("data-tooltip-content", "LOC_BW_TRADE_NEW_FILTER_TT");
+        selectionElement.setAttribute("select-on-activate", "true");
+        selectionElement.addEventListener("chooser-item-selected", this.yieldTracker);
+        const holder = document.createElement("div");
+        holder.classList.add("flex", "items-center", "justify-center", "size-10");
+        const tag = document.createElement("div");
+        tag.classList.add("font-body");
+        tag.textContent = Locale.compose("LOC_BW_TRADE_NEW_TAG");
+        Object.assign(tag.style, {
+            fontSize: "0.7rem",
+            fontWeight: "bold",
+            lineHeight: "1",
+            padding: "0.15rem 0.3rem",
+            borderRadius: "0.15rem",
+            backgroundColor: BW_COLORS.NEW_BG
+        });
+        tag.style.setProperty("color", BW_COLORS.TICK, "important");
+        holder.appendChild(tag);
+        selectionElement.appendChild(holder);
+        return selectionElement;
+    }
+
+    isRouteBlocked(route) {
+        return route?.status != TradeRouteStatus.SUCCESS;
+    }
+
+    getEnRouteInfo(route) {
+        const key = cityKey(route?.city?.id);
+        return key ? this.merchantsEnRoute.get(key) ?? null : null;
+    }
+
+    /**
+     * Routes hidden by the "Show N on the way" / "Show N out of range" toggles. A route in both groups stays hidden while either box is
+     * unticked. If every route would be hidden, nothing is hidden (an empty list is useless).
+     */
+    getHiddenRoutes() {
+        const hidden = new Set();
+        for (const item of this.tradeRoutes) {
+            const route = item.route;
+            if ((!showToggleState.showEnRoute && this.getEnRouteInfo(route)) || (!showToggleState.showOutOfRange && this.isRouteBlocked(route))) {
+                hidden.add(route);
+            }
+        }
+        if (hidden.size === this.tradeRoutes.length) {
+            hidden.clear();
+        }
+        return hidden;
+    }
+
+    setupShowToggles(frame) {
+        const enRouteCount = this.tradeRoutes.filter(item => this.getEnRouteInfo(item.route)).length;
+        const outOfRangeCount = this.tradeRoutes.filter(item => this.isRouteBlocked(item.route)).length;
+        const toggleRow = document.createElement("div");
+        toggleRow.classList.add("flex", "flex-row", "flex-wrap", "mx-4", "mb-2");
+        toggleRow.style.alignItems = "center";
+        toggleRow.style.justifyContent = "center";
+        if (enRouteCount > 0) {
+            toggleRow.appendChild(this.createShowToggle("showEnRoute", "LOC_BW_TRADE_SHOW_ENROUTE", "LOC_BW_TRADE_SHOW_ENROUTE_TT", enRouteCount));
+        }
+        if (outOfRangeCount > 0) {
+            toggleRow.appendChild(this.createShowToggle("showOutOfRange", "LOC_BW_TRADE_SHOW_RANGE", "LOC_BW_TRADE_SHOW_RANGE_TT", outOfRangeCount));
+        }
+        if (toggleRow.childElementCount > 0) {
+            frame.appendChild(toggleRow);
+        }
+    }
+
+    /** A hand-drawn checkbox (frame, filled green with a tick when checked) and its label, toggling `showToggleState[setting]`. */
+    createShowToggle(setting, labelKey, tooltipKey, count) {
+        const holder = document.createElement("fxs-activatable");
+        holder.classList.add("flex", "flex-row", "items-center", "mx-2", "my-1", "cursor-pointer");
+        holder.setAttribute("data-audio-group-ref", "audio-trade-route-chooser");
+        holder.setAttribute("data-tooltip-content", tooltipKey);
+        const mark = document.createElement("div");
+        mark.classList.add("flex", "items-center", "justify-center");
+        Object.assign(mark.style, {
+            width: "0.9rem",
+            height: "0.9rem",
+            boxSizing: "border-box",
+            borderRadius: "0.15rem",
+            marginRight: "0.35rem",
+            borderWidth: "0.1rem",
+            borderStyle: "solid"
+        });
+        const tick = document.createElement("div");
+        Object.assign(tick.style, {
+            width: "0.25rem",
+            height: "0.5rem",
+            marginBottom: "0.1rem",
+            borderStyle: "solid",
+            borderColor: BW_COLORS.TICK,
+            borderWidth: "0 0.1rem 0.1rem 0",
+            transform: "rotate(45deg)"
+        });
+        mark.appendChild(tick);
+        const label = document.createElement("div");
+        label.classList.add("font-body-sm");
+        label.style.whiteSpace = "nowrap";
+        label.textContent = Locale.compose(labelKey, count);
+        holder.appendChild(mark);
+        holder.appendChild(label);
+        const render = () => {
+            const checked = showToggleState[setting];
+            mark.style.borderColor = checked ? BW_COLORS.GOOD : BW_COLORS.MUTED;
+            mark.style.backgroundColor = checked ? BW_COLORS.GOOD : "transparent";
+            tick.style.display = checked ? "flex" : "none";
+            label.style.color = checked ? BW_COLORS.TEXT_STRONG : BW_COLORS.MUTED;
+        };
+        render();
+        holder.addEventListener("action-activate", () => {
+            showToggleState[setting] = !showToggleState[setting];
+            render();
+            this.applySort();
+        });
+        return holder;
+    }
+
+    /** The mark on a resource icon: a gold NEW tag when the empire lacks the resource, a green dot when it owns it. */
+    createOwnershipBadge(owned) {
+        if (owned) {
+            const dot = document.createElement("div");
+            Object.assign(dot.style, {
+                position: "absolute",
+                right: "0",
+                top: "0",
+                width: "0.55rem",
+                height: "0.55rem",
+                borderRadius: "50%",
+                backgroundColor: BW_COLORS.OWNED
+            });
+            return dot;
+        }
+        const tag = document.createElement("div");
+        tag.classList.add("font-body");
+        tag.textContent = Locale.compose("LOC_BW_TRADE_NEW_TAG");
+        Object.assign(tag.style, {
+            position: "absolute",
+            right: "0",
+            top: "0",
+            fontSize: "0.55rem",
+            fontWeight: "bold",
+            lineHeight: "1",
+            padding: "0.05rem 0.25rem",
+            borderRadius: "0.15rem",
+            backgroundColor: BW_COLORS.NEW_BG
+        });
+        tag.style.setProperty("color", BW_COLORS.TICK, "important");
+        return tag;
+    }
+
+    /** A gold-ringed trade icon at the left of the city name, for a route a merchant is already walking to. */
+    createEnRouteMark(tradeRoute) {
+        const mark = document.createElement("div");
+        mark.classList.add("flex", "items-center", "justify-center");
+        Object.assign(mark.style, {
+            position: "absolute",
+            left: "-0.9rem",
+            top: "-0.4rem",
+            width: "1.6rem",
+            height: "1.6rem",
+            boxSizing: "border-box",
+            borderRadius: "50%",
+            border: "0.1rem solid " + BW_COLORS.NEW_BG,
+            backgroundColor: BW_COLORS.ENROUTE_BG
+        });
+        const icon = document.createElement("fxs-icon");
+        icon.style.width = "1.1rem";
+        icon.style.height = "1.1rem";
+        icon.setAttribute("data-icon-id", tradeRoute.statusIcon === "TRADE_ROUTE_SEA" ? "TRADE_ROUTE_SEA" : "TRADE_ROUTE_LAND");
+        icon.setAttribute("data-icon-context", "TRADE");
+        mark.appendChild(icon);
+        return mark;
+    }
+
     routeMatchesActiveFilter(route) {
         if (this.sortMode === "LOC_TRADE_LENS_SORT_BY_LEADER") {
             return this.leaderSortBy === "ALL" || this.leaderSortBy === undefined || this.leaderSortBy === null || this.leaderSortBy === "" || this.routeMatchesLeader(route);
@@ -637,6 +944,9 @@ class TradeRouteChooser extends Panel {
         if (this.sortMode === "LOC_TRADE_LENS_SORT_BY_YIELD") {
             if (this.yieldSortBy === "ALL") {
                 return true;
+            }
+            if (this.yieldSortBy === NEW_FILTER_KEY) {
+                return this.getNewResourceCount(route) > 0;
             }
             return typeof this.yieldSortBy === "string"
                 && this.yieldSortBy.length > 0
@@ -669,7 +979,12 @@ class TradeRouteChooser extends Panel {
         routeEle.appendChild(routeContent);
         const topInfo = document.createElement("div");
         topInfo.classList.add("flex", "flex-row", "mx-4", "mt-4");
+        topInfo.style.position = "relative";
         routeContent.appendChild(topInfo);
+        if (this.getEnRouteInfo(tradeRoute)) {
+            topInfo.appendChild(this.createEnRouteMark(tradeRoute));
+            routeEle.style.opacity = "0.8";
+        }
         const leftInfo = document.createElement("div");
         leftInfo.classList.add("flex", "flex-col", "flex-auto");
         topInfo.appendChild(leftInfo);
@@ -714,9 +1029,11 @@ class TradeRouteChooser extends Panel {
             resourceActivatable.classList.add('selected');
             resourceActivatable.setAttribute("tabindex", "-1");
             resourceActivatable.classList.add('city-resource', "mr-px", "hover\\:bg-secondary", "focus\\:bg-secondary");
-            const tooltipText = Locale.stylize("{1_Name: upper}[N]{2_Class}[N]{3_Tooltip}",
+            const isOwned = this.ownedResources.has(payload.ResourceType);
+            const tooltipText = Locale.stylize("{1_Name: upper}[N]{2_Class}[N]{3_Tooltip}[N]{4_Owned}",
                 payload.Name, Locale.compose("LOC_RESOURCECLASS_TOOLTIP_NAME",
-                    Locale.compose("LOC_" + payload.ResourceClassType + "_NAME")), payload.Tooltip);
+                    Locale.compose("LOC_" + payload.ResourceClassType + "_NAME")), payload.Tooltip,
+                Locale.compose(isOwned ? "LOC_BW_TRADE_RES_OWNED" : "LOC_BW_TRADE_RES_NEW"));
             resourceActivatable.setAttribute('data-tooltip-content', tooltipText);
 
             const payloadIcon = document.createElement("fxs-icon");
@@ -734,6 +1051,7 @@ class TradeRouteChooser extends Panel {
             payloadType.setAttribute("data-icon-id", resourceTypeIcon);
             payloadType.setAttribute("data-icon-context", "RESOURCECLASS");
             resourceActivatable.appendChild(payloadType);
+            resourceActivatable.appendChild(this.createOwnershipBadge(isOwned));
             payloadInfo.appendChild(resourceActivatable);
         }
         routeEle.addEventListener("chooser-item-selected", (event) => {
@@ -749,7 +1067,8 @@ class TradeRouteChooser extends Panel {
     getTradeRouteTooltipText(tradeRoute) {
         const cityName = tradeRoute?.city?.name ?? "";
         const titleText = Locale.stylize("{1_Name: upper}", cityName);
-        const routeDetails = [tradeRoute?.statusText, tradeRoute?.statusTooltip, tradeRoute?.statusTooltipReason, tradeRoute?.exportYieldsString]
+        const routeDetails = [tradeRoute?.statusText, tradeRoute?.statusTooltip, tradeRoute?.statusTooltipReason, tradeRoute?.exportYieldsString,
+            ...this.getEnRouteTooltipLines(tradeRoute)]
             .map(line => this.composeTooltipLine(line))
             .filter(Boolean)
             .filter((line, index, lines) => lines.indexOf(line) === index);
@@ -757,6 +1076,18 @@ class TradeRouteChooser extends Panel {
             return titleText;
         }
         return Locale.stylize(`${titleText}[N]${routeDetails.join("[N]")}`);
+    }
+
+    getEnRouteTooltipLines(tradeRoute) {
+        const info = this.getEnRouteInfo(tradeRoute);
+        if (!info) {
+            return [];
+        }
+        const lines = [info.count > 1 ? Locale.compose("LOC_BW_TRADE_ENROUTE_MANY", info.count) : Locale.compose("LOC_BW_TRADE_ENROUTE_ONE")];
+        if (info.turns) {
+            lines.push(info.turns === 1 ? Locale.compose("LOC_BW_TRADE_ENROUTE_ARRIVES_ONE") : Locale.compose("LOC_BW_TRADE_ENROUTE_ARRIVES_MANY", info.turns));
+        }
+        return lines;
     }
 
     composeTooltipLine(line) {
@@ -1176,6 +1507,7 @@ class TradeRouteChooser extends Panel {
         allDescription.style.textAlign = "center";
         allDescription.innerHTML = "All";
         allSelectionElement.appendChild(allDescription);
+        this.yieldSelector.appendChild(this.createNewResourceFilterChip());
         for (const yieldType of orderedYields) {
             const selectionElement = document.createElement("fxs-chooser-item");
             selectionElement.setAttribute("select-on-focus", "true");
