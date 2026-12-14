@@ -10,4 +10,16 @@ VALUES
     ('LOC_SLTH_TRADE_TICKBOX',		'en_US',	'Prioritise Eligible'),
     ('LOC_TRADE_LENS_TITLE', 'en_US', 'Trade Routes'),
     ('LOC_ALL_NAME', 'en_US', 'All Resources'),
-    ('LOC_ALL_DESCRIPTION', 'en_US', 'All Resources');
+    ('LOC_ALL_DESCRIPTION', 'en_US', 'All Resources'),
+    ('LOC_BW_TRADE_NEW_TAG', 'en_US', 'NEW'),
+    ('LOC_BW_TRADE_NEW_FILTER_TT', 'en_US', 'New resources: routes that bring a resource your empire does not own yet, most new first.'),
+    ('LOC_BW_TRADE_RES_NEW', 'en_US', 'NEW: your empire does not own this resource yet.'),
+    ('LOC_BW_TRADE_RES_OWNED', 'en_US', 'Owned: this adds nothing new to your empire.'),
+    ('LOC_BW_TRADE_SHOW_ENROUTE', 'en_US', 'Show {1_Count} on the way'),
+    ('LOC_BW_TRADE_SHOW_ENROUTE_TT', 'en_US', 'Show routes to settlements one of your merchants is already heading to.'),
+    ('LOC_BW_TRADE_SHOW_RANGE', 'en_US', 'Show {1_Count} out of range'),
+    ('LOC_BW_TRADE_SHOW_RANGE_TT', 'en_US', 'Show routes that cannot be started right now (out of range, at war, relations too low ...).'),
+    ('LOC_BW_TRADE_ENROUTE_ONE', 'en_US', 'Your merchant is already on the way here.'),
+    ('LOC_BW_TRADE_ENROUTE_MANY', 'en_US', '{1_Count} of your merchants are already on the way here.'),
+    ('LOC_BW_TRADE_ENROUTE_ARRIVES_ONE', 'en_US', 'Arrives in about 1 turn.'),
+    ('LOC_BW_TRADE_ENROUTE_ARRIVES_MANY', 'en_US', 'Arrives in about {1_Turns} turns.');
