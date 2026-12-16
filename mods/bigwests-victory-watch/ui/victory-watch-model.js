@@ -701,10 +701,23 @@ function collectExplorationSnapshot(env, local) {
     if (!Array.isArray(enabled)) throw new Error("Enabled Exploration Legacy Paths are unavailable");
     const snapshot = { mode: "exploration", rivals: [], own: [], warnings: [], turn: env.Game.turn, pathCount: 0 };
     const definitions = [];
-    for (const definition of env.GameInfo.LegacyPaths) {
-        if (definition.Age !== "AGE_EXPLORATION" || !enabled.some(item => item.legacyPath === definition.$hash)) continue;
+    const makeHash = value => typeof env.Database?.makeHash === "function" ? env.Database.makeHash(value) : undefined;
+    const ageRows = [...env.GameInfo.LegacyPaths].filter(definition => (definition.Age ?? definition.AgeType) === "AGE_EXPLORATION");
+    const isEnabled = definition => enabled.some(item => {
+        const ids = [definition.$hash, definition.LegacyPathType, makeHash(definition.LegacyPathType)].filter(value => value !== undefined);
+        // Native panels compare with loose equality against Database.makeHash.
+        return ids.some(id => item?.legacyPath == id || item == id)
+            || (item?.legacyPathClass !== undefined && item.legacyPathClass == makeHash(definition.LegacyPathClassType));
+    });
+    let rows = ageRows.filter(isEnabled);
+    if (!rows.length && ageRows.length) {
+        console.warn(`bigwests-victory-watch: no enabled-path match (${ageRows.length} Exploration rows, ${enabled.length} enabled entries: ${JSON.stringify(enabled.slice(0, 4))}); tracking all Exploration Legacy Paths`);
+        rows = ageRows;
+    }
+    for (const definition of rows) {
         const path = PATHS.find(item => definition.LegacyPathClassType === item.classType.replace("VICTORY_CLASS_", "LEGACY_PATH_CLASS_"));
         if (!path) continue;
+        if (definitions.some(item => item.path.id === path.id)) continue;
         try {
             const milestones = [...env.GameInfo.AgeProgressionMilestones]
                 .filter(item => item.LegacyPathType === definition.LegacyPathType)
@@ -723,9 +736,10 @@ function collectExplorationSnapshot(env, local) {
     if (!definitions.length) {
         snapshot.message = snapshot.warnings.length
             ? `Exploration intelligence unavailable: ${snapshot.warnings.join(" ")}`
-            : "No supported Exploration Legacy Paths are enabled in this ruleset. Use the native progress screen; Modern countdown tracking starts in the Modern Age.";
+            : `No supported Exploration Legacy Paths found (${ageRows.length} Exploration rows, ${enabled.length} enabled). Use the native progress screen.`;
         return snapshot;
     }
+    const emittedEntries = new Set();
     for (const player of env.Players.getAlive()) {
         if (!player.isMajor) continue;
         const isLocal = player.id === local.id;
@@ -740,7 +754,8 @@ function collectExplorationSnapshot(env, local) {
                 if (points < 0) throw new Error("Legacy Path score is invalid");
                 const completedPaths = player.LegacyPaths.getCompletedLegacyPaths();
                 if (!Array.isArray(completedPaths)) throw new Error("Legacy Path completion data is unavailable");
-                const completed = completedPaths.some(type => type === definition.$hash || type === definition.LegacyPathType);
+                const completed = completedPaths.some(type => type === definition.$hash || type === definition.LegacyPathType
+                    || env.GameInfo.LegacyPaths.lookup?.(type)?.LegacyPathType === definition.LegacyPathType);
                 const target = milestones[milestones.length - 1];
                 const nextMilestone = milestones.find(value => value > points) ?? null;
                 const previous = [...milestones].reverse().find(value => value <= points) ?? 0;
@@ -758,6 +773,9 @@ function collectExplorationSnapshot(env, local) {
                     guidance: { caution: EXPLORATION[path.id].caution },
                     targets: isLocal || completed ? [] : explorationTargets(path.id, cities, diplomacy),
                 };
+                const entryKey = `${player.id}:${path.id}`;
+                if (emittedEntries.has(entryKey)) continue;
+                emittedEntries.add(entryKey);
                 (isLocal ? snapshot.own : snapshot.rivals).push(entry);
             } catch (error) {
                 console.warn("bigwests-victory-watch: legacy progress unavailable", error);
@@ -766,6 +784,16 @@ function collectExplorationSnapshot(env, local) {
         }
     }
     snapshot.rivals.sort(compareThreats);
+    const identityCounts = new Map();
+    for (const rival of snapshot.rivals) {
+        const identity = `${rival.playerName}\u0000${rival.civilization}`;
+        identityCounts.set(identity, (identityCounts.get(identity) ?? 0) + 1);
+    }
+    for (const rival of snapshot.rivals) {
+        const identity = `${rival.playerName}\u0000${rival.civilization}`;
+        rival.displayName = identityCounts.get(identity) > 1
+            ? `${rival.playerName} (Player ${rival.playerID})` : rival.playerName;
+    }
     return snapshot;
 }
 

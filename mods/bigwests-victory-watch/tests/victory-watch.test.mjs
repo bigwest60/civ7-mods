@@ -191,10 +191,57 @@ test("disabled or invalid Exploration rules do not become Modern countdowns", t 
     t.mock.method(console, "warn", () => {});
     const { env, players } = explorationFixture();
     players[0].enabledLegacyPaths = [];
-    assert.match(collectSnapshot(env).message, /No supported Exploration Legacy Paths/);
+    const fallback = collectSnapshot(env);
+    assert.equal(fallback.pathCount, 4, "unmatched enabled list falls back to all Exploration paths");
+    env.GameInfo.LegacyPaths.forEach(definition => { definition.Age = "AGE_MODERN"; });
+    assert.match(collectSnapshot(env).message, /No supported Exploration Legacy Paths found \(0 Exploration rows/);
+    env.GameInfo.LegacyPaths.forEach(definition => { definition.Age = "AGE_EXPLORATION"; });
     players[0].enabledLegacyPaths = [{ legacyPath: 200 }];
     env.GameInfo.AgeProgressionMilestones = [];
     assert.match(collectSnapshot(env).message, /thresholds are unavailable or invalid/);
+});
+
+test("Exploration matches live enabled paths by Database.makeHash and resolves completed hashes via lookup", t => {
+    const warn = t.mock.method(console, "warn", () => {});
+    const { env, players } = explorationFixture();
+    const hash = type => -1000 - env.GameInfo.LegacyPaths.findIndex(definition => definition.LegacyPathType === type);
+    env.Database = { makeHash: hash };
+    env.GameInfo.LegacyPaths.forEach(definition => { delete definition.$hash; });
+    env.GameInfo.LegacyPaths.lookup = value => env.GameInfo.LegacyPaths.find(definition => hash(definition.LegacyPathType) === value);
+    players[0].enabledLegacyPaths = [{ legacyPath: String(hash("LEGACY_PATH_EXPLORATION_CULTURE")) }];
+    players[1].completedPaths = [hash("LEGACY_PATH_EXPLORATION_CULTURE")];
+    const snapshot = collectSnapshot(env);
+    assert.equal(snapshot.pathCount, 1);
+    assert.equal(snapshot.rivals[0].path, "culture");
+    assert.equal(snapshot.rivals[0].completed, true);
+    assert.equal(warn.mock.callCount(), 0);
+});
+
+test("Exploration emits one row per rival and path and disambiguates identical leader/civilization names", () => {
+    const { env, players } = explorationFixture();
+    const duplicate = { ...env.GameInfo.LegacyPaths[0], LegacyPathType: "LEGACY_PATH_EXPLORATION_SCIENCE_DUPLICATE" };
+    env.GameInfo.LegacyPaths.push(duplicate);
+    env.GameInfo.AgeProgressionMilestones.push(
+        ...env.GameInfo.AgeProgressionMilestones
+            .filter(item => item.LegacyPathType === env.GameInfo.LegacyPaths[0].LegacyPathType)
+            .map(item => ({ ...item, LegacyPathType: duplicate.LegacyPathType })),
+    );
+    players[1].name = "Ashoka";
+    players[1].civilizationType = "CIV_CHOLA";
+    players[2].name = "Ashoka";
+    players[2].civilizationType = "CIV_CHOLA";
+    players[2].team = 2;
+    env.Players.getAlive = () => [...players, players[1]];
+
+    const snapshot = collectSnapshot(env);
+    assert.equal(snapshot.pathCount, 4);
+    assert.equal(snapshot.own.length, 4);
+    assert.equal(snapshot.rivals.length, 8, "duplicate player records do not duplicate their path rows");
+    assert.deepEqual(
+        [...new Set(snapshot.rivals.filter(row => row.playerID === 1 || row.playerID === 2).map(row => row.displayName))].sort(),
+        ["Ashoka (Player 1)", "Ashoka (Player 2)"],
+    );
+    assert.equal(new Set(snapshot.rivals.map(row => `${row.playerID}:${row.path}`)).size, snapshot.rivals.length);
 });
 
 test("Exploration candidate collection never inspects hidden cities or structures", () => {

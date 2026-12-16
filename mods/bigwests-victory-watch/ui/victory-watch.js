@@ -127,6 +127,7 @@ class VictoryWatch extends Panel {
                 DiplomacyProjectStatus: typeof DiplomacyProjectStatus === "undefined" ? undefined : DiplomacyProjectStatus,
                 DiplomacyActionTargetTypes: typeof DiplomacyActionTargetTypes === "undefined" ? undefined : DiplomacyActionTargetTypes,
                 DiplomacyActionGroups: typeof DiplomacyActionGroups === "undefined" ? undefined : DiplomacyActionGroups,
+                Database: typeof Database === "undefined" ? undefined : Database,
             });
             this.mode = snapshot.mode;
             this.Root.querySelector(".vw-subtitle").textContent = snapshot.mode === "exploration"
@@ -255,7 +256,7 @@ class VictoryWatch extends Panel {
         icon.setAttribute("aria-hidden", "true");
         icon.style.backgroundImage = UI.getIconCSS(PATHS.find(path => path.id === row.path).classType);
         const name = text(identity, "vw-name-group", "");
-        text(name, "vw-name", row.playerName);
+        text(name, "vw-name", row.displayName ?? row.playerName);
         text(name, "vw-identity-meta", `${row.civilization ? `${row.civilization} / ` : ""}${row.mode === "exploration" ? `${row.pathName} / ${row.label} Legacy Path` : `${row.label} victory`}`);
         text(heading, "vw-urgency", row.active && !row.won ? `${row.remaining} turns left` : row.urgency);
         text(section, "vw-progress", row.mode === "exploration"
